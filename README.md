@@ -1,0 +1,32 @@
+# FolderSpanHeadlessRust
+
+[English](README.en.md)
+
+独立 Rust 无头宿主，复用固定版本 Compose Web。当前是**开发预览，尚未完成批准计划的完整兼容验收**；具体未完成项见 [能力矩阵](docs/capability-matrix.md) 和 [任务表](openspec/changes/rust-host-parity/tasks.md)。
+
+解压便携包后运行 `./folderspan-headless-rust`（Windows 为 `folderspan-headless-rust.exe`）。便携包无需 Cargo 或 Java；下面的构建、验证和打包命令均用于源码仓库。
+
+已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。当前实测平台为 Linux x64，完整网络/云盘/设备/分享/MCP/加密业务仍待实现，不可直接替换生产 JVM 宿主。
+
+```sh
+cargo build --release --locked
+target/release/folderspan-headless-rust --web-root /path/to/matching-web
+# 离线轮换管理密钥
+target/release/folderspan-headless-rust --reset-web-ui-key
+```
+
+支持 `--data-dir`、`--web-root`、`--port`（默认 12043）。初次运行及轮换时仅显示一次管理密钥，磁盘只保存其哈希。TLS 使用独立持久化自签名证书。默认数据目录为系统本地数据目录下的 `FolderSpanHeadlessRust`，不读取/迁移 JVM 设置；同时锁定 JVM 的 instance.lock 保留互斥语义。
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --all-targets --locked
+FOLDERSPAN_JAVA=/path/to/jdk/bin/java cargo test --test jvm_lock -- --ignored
+openspec validate --all --strict
+```
+
+Web 制品必须来自 [固定源码](docs/protocol-baseline.md)，打包工具验证逐文件校验值。远程仓库创建及公开发布尚未执行。上游现有未提交改动未纳入本仓库。
+
+许可证：Apache-2.0；上游派生行为保留其 NOTICE。Pro 源码不随本仓库及普通版 Web 分发。
+
+验证记录与构建限制见 [verification.md](docs/verification.md)。便携打包前执行 `python3 tools/collect_licenses.py --target x86_64-unknown-linux-gnu`，再执行 `python3 tools/package.py --target x86_64-unknown-linux-gnu --binary target/release/folderspan-headless-rust`。

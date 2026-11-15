@@ -1,0 +1,16 @@
+{
+  "platform": "linux",
+  "binary": "/home/webb/FolderSpanProjects/FolderSpanHeadlessRust/target/release/folderspan-headless-rust",
+  "samples": 1,
+  "binaryBytes": 5908208,
+  "webArtifactBytes": 80696061,
+  "coldStartupSecondsIncludingRsaCreation": 0.09609365800861269,
+  "warmStartupSeconds": 0.0025458160089328885,
+  "idleRssKiB": 6664,
+  "observedTransferRssKiB": 9236,
+  "transferBytes": 16777216,
+  "transferSeconds": 0.019060968013945967,
+  "readMiBPerSecond": 839.4117228617976,
+  "webIndexServed": true,
+  "jvmComparisonPerformed": false
+}

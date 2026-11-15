@@ -1,0 +1,6 @@
+/target/
+/.cache/
+/dist/
+/web-ui/
+*.log
+__pycache__/

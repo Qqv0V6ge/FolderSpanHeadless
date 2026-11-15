@@ -1,0 +1,35 @@
+# FolderSpanHeadlessRust
+
+[简体中文](README.md)
+
+An independent Rust host for the pinned FolderSpan Compose Web application. This is a **development preview**, not a complete JVM replacement. See the [capability matrix](docs/capability-matrix.en.md), [verification record](docs/verification.en.md), and [remaining tasks](openspec/changes/rust-host-parity/tasks.md).
+
+Run `./folderspan-headless-rust` after extracting the portable archive (`folderspan-headless-rust.exe` on Windows). Portable packages need neither Cargo nor Java. Build, check and packaging commands below are for the source repository.
+
+Implemented foundations: HTTP/HTTPS and WS/WSS on one port, protocol v1, independent credentials and sessions, bounded resources, local file operations, streaming Zstd, and persistent RSA/TLS identity. Only Linux x64 has been exercised. Network/cloud providers, device transport, share/MCP listeners, advanced storage, and content encryption remain outstanding.
+
+```sh
+cargo build --release --locked
+target/release/folderspan-headless-rust --web-root /path/to/matching-web
+target/release/folderspan-headless-rust --reset-web-ui-key
+```
+
+Options: `--data-dir`, `--web-root`, `--port` (default 12043). Initial setup and offline key rotation show the management secret once; only its hash is persisted. State resides in the platform local data directory under `FolderSpanHeadlessRust`, with no JVM configuration migration. The original JVM instance lock is acquired as well.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --all-targets --locked
+FOLDERSPAN_JAVA=/path/to/jdk/bin/java cargo test --test jvm_lock -- --ignored
+python3 -m unittest discover -s tests -p test_tools.py
+openspec validate --all --strict
+```
+
+Web is an external artifact, sealed and verified by `tools/web_artifact.py`. The current JS artifact uses production Kotlin JS without webpack minification. `upstream.lock.json` pins its checksums. Portable packaging requires matching native architecture, verified JS, and a license bundle:
+
+```sh
+python3 tools/collect_licenses.py --target x86_64-unknown-linux-gnu
+python3 tools/package.py --target x86_64-unknown-linux-gnu --binary target/release/folderspan-headless-rust
+```
+
+Packages are explicitly labeled preview. A remote repository and public release have not been created. Pro source and credentials are excluded. License: Apache-2.0, with upstream NOTICE and dependency notices.

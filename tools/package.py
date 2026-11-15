@@ -1,0 +1,88 @@
+"""Build a preview portable archive from a native binary and a verified JS Web artifact."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+from web_artifact import verify, ROOT
+
+TARGETS = {
+    "x86_64-unknown-linux-gnu": ("linux-x64", "elf", 62),
+    "aarch64-unknown-linux-gnu": ("linux-arm64", "elf", 183),
+    "x86_64-apple-darwin": ("macos-x64", "mach", 0x01000007),
+    "aarch64-apple-darwin": ("macos-arm64", "mach", 0x0100000C),
+    "x86_64-pc-windows-msvc": ("windows-x64", "pe", 0x8664),
+    "aarch64-pc-windows-msvc": ("windows-arm64", "pe", 0xAA64),
+}
+def validate_binary(path, target):
+    with path.open("rb") as stream:
+        header = stream.read(4096)
+    _, kind, machine = TARGETS[target]
+    if kind == "elf":
+        valid = header[:5] == b"\x7fELF\x02" and len(header) >= 20 and int.from_bytes(header[18:20], "little") == machine
+    elif kind == "mach":
+        valid = header[:4] == b"\xcf\xfa\xed\xfe" and int.from_bytes(header[4:8], "little") == machine
+    else:
+        offset = int.from_bytes(header[0x3c:0x40], "little")
+        valid = header[:2] == b"MZ" and header[offset:offset+4] == b"PE\0\0" and int.from_bytes(header[offset+4:offset+6], "little") == machine
+    if not valid:
+        raise ValueError("Native binary architecture does not match target")
+
+def package(target, binary, web, destination):
+    validate_binary(binary, target)
+    lock = json.loads((ROOT / "upstream.lock.json").read_text())
+    artifact = verify(web, lock)
+    if artifact["kind"] != "js":
+        raise ValueError("Default portable distributions require JS Web; Wasm uses an external directory")
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    name = f"FolderSpanHeadlessRust-{version}-{TARGETS[target][0]}-preview"
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temp:
+        stage = Path(temp) / name
+        stage.mkdir()
+        executable = "folderspan-headless-rust" + (".exe" if "windows" in target else "")
+        shutil.copy2(binary, stage / executable)
+        shutil.copytree(web, stage / "web-ui")
+        for file in ("LICENSE", "NOTICE", "README.md", "Cargo.lock", "upstream.lock.json"):
+            shutil.copy2(ROOT / file, stage / file)
+        shutil.copytree(ROOT / "docs", stage / "docs")
+        shutil.copytree(ROOT / "compatibility", stage / "compatibility")
+        pending = stage / "openspec/changes/rust-host-parity/tasks.md"
+        pending.parent.mkdir(parents=True)
+        shutil.copy2(ROOT / "openspec/changes/rust-host-parity/tasks.md", pending)
+        licenses = ROOT / ".cache/third-party-licenses" / target
+        if not (licenses / "index.json").is_file():
+            raise ValueError("Run tools/collect_licenses.py first")
+        shutil.copytree(licenses, stage / "third-party-licenses")
+        sums = []
+        for file in sorted(stage.rglob("*")):
+            if file.is_file():
+                sums.append(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.relative_to(stage).as_posix()}")
+        (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+        if "windows" in target:
+            output = destination / f"{name}.zip"
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+                for file in sorted(stage.rglob("*")):
+                    archive.write(file, file.relative_to(stage.parent))
+        else:
+            output = destination / f"{name}.tar.gz"
+            with tarfile.open(output, "w:gz") as archive:
+                archive.add(stage, arcname=name)
+    checksum = hashlib.sha256(output.read_bytes()).hexdigest()
+    output.with_name(output.name + ".sha256").write_text(f"{checksum}  {output.name}\n")
+    return output
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--target", required=True, choices=TARGETS)
+    p.add_argument("--binary", type=Path)
+    p.add_argument("--web-root", type=Path, default=ROOT / "web-ui")
+    p.add_argument("--output", type=Path, default=ROOT / "dist")
+    a = p.parse_args()
+    suffix = ".exe" if "windows" in a.target else ""
+    binary = a.binary or ROOT / "target" / a.target / "release" / ("folderspan-headless-rust" + suffix)
+    print(package(a.target, binary, a.web_root, a.output))

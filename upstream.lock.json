@@ -1,0 +1,16 @@
+{
+  "upstreamCommit": "860e821fabaf3504908da39275e65cfb09fe255d",
+  "proCommit": "84aefe76310da28d92d0b0efe5bb102ff8639536",
+  "protocolVersion": 1,
+  "specificationVersion": 4,
+  "web": {
+    "js": {
+      "treeSha256": "6978168a7f1106b5194483b14532b9e48fb8ce79ba45fe8549e1dda49b40a0ba",
+      "fileCount": 73
+    }
+  },
+  "sourceArchiveSha256": {
+    "upstream": "eb26cec698d7248bbd3e0660099d8c0dc0445ebb43d2a7de6fbabbb3721ac1a9",
+    "pro": "a7bd6dfbf1edafaf0afec7180adc060c47859ad5806810d48af2c65e68007afe"
+  }
+}

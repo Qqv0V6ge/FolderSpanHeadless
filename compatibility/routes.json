@@ -1,0 +1,1193 @@
+[
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/info",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 187,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/details",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 191,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/roots",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 192,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/directory-writable",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 193,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/space",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 197,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/exists",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 206,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/symlink",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 210,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/canonical",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 214,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/boundary",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 218,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/directories",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 224,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/directories",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 230,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/append",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 251,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/mkdirs",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 260,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/mkdir",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 266,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/create",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 271,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/set-modified-time",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 276,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/move",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 281,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/delete-empty-directory",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 287,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/files/rename",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 292,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "DELETE",
+    "path": "/api/web-ui/platform/files",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 302,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "DELETE",
+    "path": "/api/web-ui/platform/files/tree",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 303,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/files/content",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 309,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "PUT",
+    "path": "/api/web-ui/platform/files/content",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 322,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "DELETE",
+    "path": "/api/web-ui/platform/resources",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiPlatform.jvm.kt",
+    "line": 329,
+    "sha256": "0cff559782b4cc26535d2bc798275f9f4233d1d591652c2207d3303d751a91b4",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 45,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/capabilities",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 53,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/stat",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 57,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/directories",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 61,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/networks/directories",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 67,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/mkdir",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/create",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/delete",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/delete-empty-directory",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/rename",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/move",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/copy",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 77,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/download",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 98,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/upload",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 98,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/networks/downloads",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 152,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "PUT",
+    "path": "/api/web-ui/platform/networks/uploads",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 165,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/networks/uploads",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiNetworkPlatform.kt",
+    "line": 171,
+    "sha256": "3ce86cab70bf426aec0c28a2ccc522e0478805dfe2f0cb5e3b9af1179a26c67f",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/storage/accounts",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 16,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/storage/start",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 17,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/storage/poll",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 23,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/storage/cancel",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 29,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/storage/seafile",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 35,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/storage/libraries",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 36,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/storage/remove",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStoragePlatform.kt",
+    "line": 37,
+    "sha256": "9158d1f0d1314376290df0d74779643c92ecd1425778b4d9971f1418597427c6",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "private-file",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 73,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "open",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 75,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "setup-password",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 83,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "unlock-password",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 83,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "setup-password",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 96,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "unlock-password",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 96,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "stage",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 103,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "stage-complete",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 108,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "stage-identity",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 108,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "stage-identity",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 112,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "cleanup",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 119,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "inspect",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 130,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "setup-password",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 131,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "unlock-password",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 136,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "status",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 143,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "lock",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 144,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "enabled",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 145,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "logical",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 146,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "list",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 147,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "resolve-download",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 148,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "rename",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 149,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "delete",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 150,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "mkdir",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 151,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "mutation",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 152,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-encryption",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 156,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-target",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 158,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "begin",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 159,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "record",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 163,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "prepare",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 168,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "publish",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageContentPlatform.kt",
+    "line": 181,
+    "sha256": "d70171086f6b84bb245ea5b842efcc94e52a700ae06958be4127a4af486b21af",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-chunk",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 30,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-query",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 48,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-finish",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 49,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-persistence-owner",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 60,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-persistence-save",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 64,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-persistence-load",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 70,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-persistence-delete",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 79,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "capabilities",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 87,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "versions",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 88,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "version-restore",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 89,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "shares",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 90,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "share-create",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 91,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "share-revoke",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 92,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "upload-start",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 93,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "version-read",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiStorageAdvancedPlatform.kt",
+    "line": 101,
+    "sha256": "021f467b00211153a566565eee8d8ae036f71f3ba6ed8834c3fecaa79831f142",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/connect",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 29,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/devices/channel",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 36,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "PUT",
+    "path": "/api/web-ui/platform/devices/channel",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 47,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/udp/broadcast",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 54,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/udp/listen",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 59,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/sign",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 73,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/verify",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 74,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "transfers",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 27,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "transport",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 27,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "connect",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 29,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "channel",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 36,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "channel",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 47,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "sign",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 73,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "verify",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDevicePlatform.kt",
+    "line": 74,
+    "sha256": "85cdceb9f0cce6ab821ec2e53784e1c991e59787b2c3ae3e57b71387aef3a12e",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/devices/body",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 486,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/data",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 487,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/control",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 488,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/devices/transfer",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 493,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "allocate",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 134,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "start",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 168,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "accept",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 188,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "data",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 189,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "control-frame",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 190,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "trailer",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 191,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "window",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 192,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "reset",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 193,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "ping",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 205,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "go-away",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 206,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "body",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 486,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "data",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 487,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "control",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 488,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "transfer",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiDeviceStreams.kt",
+    "line": 493,
+    "sha256": "adce0df0c7da5ee193aa1f3811302d9c062425e920d078eb9a87543c10ef31e4",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/listeners/requests",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 129,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/listeners/body",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 132,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "PUT",
+    "path": "/api/web-ui/platform/listeners/body",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 139,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/listeners/body",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 147,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "link-share",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 89,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "device",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 96,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "selector",
+    "selector": "mcp",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiHttpListener.jvm.kt",
+    "line": 113,
+    "sha256": "36ec73efd336c5818c2ea75720706ed093d8fd113d94e7a6ac794e4b6f176202",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/http/response",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiOutboundHttp.jvm.kt",
+    "line": 102,
+    "sha256": "aea88de6c0858a56ca1f0b622963f0bc836bdbb82858dbc0bf80dc52beaa65fa",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "PUT",
+    "path": "/api/web-ui/platform/http/upload",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiOutboundHttp.jvm.kt",
+    "line": 103,
+    "sha256": "aea88de6c0858a56ca1f0b622963f0bc836bdbb82858dbc0bf80dc52beaa65fa",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/http/upload",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiOutboundHttp.jvm.kt",
+    "line": 110,
+    "sha256": "aea88de6c0858a56ca1f0b622963f0bc836bdbb82858dbc0bf80dc52beaa65fa",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/http/download",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiOutboundHttp.jvm.kt",
+    "line": 115,
+    "sha256": "aea88de6c0858a56ca1f0b622963f0bc836bdbb82858dbc0bf80dc52beaa65fa",
+    "implemented": false
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/compression",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiCompression.jvm.kt",
+    "line": 21,
+    "sha256": "3bd4d4b431ed9877a449d644713b42defd0e5d7c7e95719424ac959e36927b73",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "GET",
+    "path": "/api/web-ui/platform/compression",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiCompression.jvm.kt",
+    "line": 42,
+    "sha256": "3bd4d4b431ed9877a449d644713b42defd0e5d7c7e95719424ac959e36927b73",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "PUT",
+    "path": "/api/web-ui/platform/compression",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiCompression.jvm.kt",
+    "line": 40,
+    "sha256": "3bd4d4b431ed9877a449d644713b42defd0e5d7c7e95719424ac959e36927b73",
+    "implemented": true
+  },
+  {
+    "kind": "route",
+    "method": "POST",
+    "path": "/api/web-ui/platform/compression/finish",
+    "source": "core/src/jvmMain/kotlin/com/folderspan/service/webui/WebUiCompression.jvm.kt",
+    "line": 41,
+    "sha256": "3bd4d4b431ed9877a449d644713b42defd0e5d7c7e95719424ac959e36927b73",
+    "implemented": true
+  }
+]
