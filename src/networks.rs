@@ -5,6 +5,7 @@ use crate::{
     s3::S3,
     session::Session,
     sftp::Sftp,
+    smb::Smb,
     webdav::WebDav,
     wire::BODY_LIMIT,
 };
@@ -93,6 +94,7 @@ pub struct Entry {
 enum Client {
     Sftp(Sftp),
     S3(S3),
+    Smb(Smb),
     Ftp(Ftp),
     Http(HttpDirectory),
     WebDav(WebDav),
@@ -105,6 +107,7 @@ impl Client {
         Ok(match self {
             Self::Http(c) => Self::Http(c.transfer()?),
             Self::S3(c) => Self::S3(c.transfer()?),
+            Self::Smb(c) => Self::Smb(c.clone()),
             Self::Ftp(c) => Self::Ftp(c.clone()),
             Self::Sftp(c) => Self::Sftp(c.clone()),
             Self::WebDav(c) => Self::WebDav(c.transfer()?),
@@ -114,6 +117,7 @@ impl Client {
         match self {
             Self::Http(c) => c.list(path).await,
             Self::S3(c) => c.list(path).await,
+            Self::Smb(c) => c.list(path).await,
             Self::Ftp(c) => c.list(path).await,
             Self::Sftp(c) => c.list(path).await,
             Self::WebDav(c) => c.list(path).await,
@@ -128,6 +132,7 @@ impl Client {
         match self {
             Self::Http(c) => c.download(path, size, output).await,
             Self::S3(c) => c.download(path, size, output).await,
+            Self::Smb(c) => c.download(path, size, output).await,
             Self::Ftp(c) => c.download(path, size, output).await,
             Self::Sftp(c) => c.download(path, size, output).await,
             Self::WebDav(c) => c.download(path, size, output).await,
@@ -143,6 +148,7 @@ impl Client {
         match self {
             Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
             Self::S3(c) => c.mutate(operation, path, destination, directory).await,
+            Self::Smb(c) => c.mutate(operation, path, destination, directory).await,
             Self::Ftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Sftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
@@ -159,6 +165,7 @@ impl Client {
         let operation = async {
             match self {
                 Self::S3(c) => c.upload(path, size, input, consumed, cancel).await,
+                Self::Smb(c) => c.upload(path, size, input, consumed).await,
                 Self::WebDav(c) => c.upload(path, size, input, consumed).await,
                 Self::Ftp(c) => c.upload(path, size, input, consumed).await,
                 Self::Sftp(c) => c.upload(path, size, input, consumed).await,
@@ -245,6 +252,13 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = match input.config.protocol.as_str() {
+            "SMB" => Client::Smb(Smb::new(
+                &input.config.host,
+                &input.config.username,
+                &input.config.password,
+                &input.config.separator,
+                &input.config.extras,
+            )?),
             "S3" => Client::S3(S3::new(
                 &input.config.host,
                 &input.config.username,

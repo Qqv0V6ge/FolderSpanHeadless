@@ -17,6 +17,7 @@ pub mod server;
 pub mod session;
 pub mod sftp;
 mod sftp_wire;
+pub mod smb;
 pub mod tls;
 pub mod tls_client;
 pub mod transport;

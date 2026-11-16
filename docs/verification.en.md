@@ -117,3 +117,30 @@ The path/XML/cursor/addressing unit check and three integration groups pass; all
 tools/s3_conformance.py is called by the shared platform suite and passed against both the pinned standard JVM and Rust release. An independent stdlib peer validates actual SigV4/HMAC, tokens, canonical Host/path/query, 300-entry pagination, markers, Unicode/special characters, copy/move/conflicts, copy-before-delete, streams, multipart byte lengths/ETags/hashes and uncertain failures without retry. Temporary hosts/peers were cleaned up, with no production accounts or sealed Web changes.
 
 Real S3 services, ranges/persistent resume and advanced storage remain outstanding, as do SMB/NFS and the rest of the approved plan. Aggregate task 3.4 stays open and Linux packages remain previews.
+
+## SMB stage
+
+Implemented on the same Linux host/directory with exactly pinned smb2 0.26.0 and Rust 1.88.0; the system default toolchain is unchanged. Low-level Connection/Session/Tree messages reuse NTLM, signing, correlation, remote copy and socket lifetime without automatic name mapping, DFS following or reconnect. Credentials are explicit and host-owned password values are zeroized. The native runtime needs no Java, Samba, Podman or OS mounts.
+
+Connected signed SMB 2.0.2/2.1/3.0/3.0.2/3.1.1, metadata/hidden/reparse flags, pages, create/delete/empty-directory removal, rename/move, recursive deletion and FSCTL server copy. Operations/transfers own separate connections. Every path prefix, including the share root, is opened with FILE_OPEN_REPARSE_POINT and checked; reparse/unsafe parents yield 403 before opening the leaf. The final open retains the flag. Both source and destination are checked and move verifies conflicts.
+
+Streams use at most 64 KiB, directory responses 64 KiB per round and 8 MiB/100000 total, with at most 256 path components. Parsing validates offsets, UTF-16, sizes, commands, status, structures and I/O lengths. Close/flush/set-info require real responses. Uploads flush before close; cancellation marks the connection dead and wakes waiters. Default config still opens a handle; an actual operation missing its share returns 409 as on the pinned JVM.
+
+The private rootless fixture runs Samba 4.22.11 on Debian 13 and builds from tools/smb-test.Dockerfile with only tools as build context. No upstream/Pro/Web source or private credentials enter it. Accounts/shares are temporary, host ports bind loopback and cleanup removes containers/directories. Readiness performs SMB negotiation, after preparing Samba's container runtime directory.
+
+Two wire/path/mock checks pass; all 74 default Rust tests pass, with JDK/Samba-specific checks ignored by default. Explicit Samba checks pass across all five signed dialects for pages, Unicode/dates, copy content, mutations, recursive deletion, streams/unknown lengths, transfer lifetime, wrong passwords and real symlink denial. Mock tests verify that reparse parents stop before opening the leaf, every CREATE carries the no-follow option, and connection shutdown wakes outstanding requests.
+
+tools/smb_conformance.py joins the shared platform suite and passed the same matrix on the pinned standard JVM and Rust release. Required-encryption shares under SMB3.0/3.1.1 return 500 on both hosts; these are explicit rejection checks, not successful encrypted I/O. Other NAS/Windows/IPv6/platform combinations and advanced storage remain open.
+
+A fault proxy drops the acknowledgement after the server confirms its first WRITE. Both hosts return failure, retain the committed abc bytes and record exactly one WRITE/one successful server response without replay. The pinned JVM takes about sixty seconds in this case; only this wait uses a 75-second socket window, still handling management heartbeats.
+
+Formatting, strict Clippy, five Python artifact checks, strict OpenSpec and release builds pass. Licenses were recollected for 369 production dependencies with current-lock/file hashes and no new overrides. Packages remain Linux x64 previews; aggregate task 3.4 and the rest of the approved plan stay open.
+
+To reproduce the Linux Samba check:
+
+```sh
+podman build -t localhost/folderspan-headless-rust-smb-test:debian13 -f tools/smb-test.Dockerfile tools
+cargo test --test networks_smb --locked -- --ignored --nocapture
+```
+
+Select a dialect through FOLDERSPAN_SMB_TEST_PROTOCOL (SMB2_02/SMB2_10/SMB3_00/SMB3_02/SMB3_11); FOLDERSPAN_SMB_TEST_ENCRYPT=1 checks rejection of required-encryption shares.

@@ -434,6 +434,8 @@ def run(base, secret):
     sftp(base, secret, Runtime)
     from s3_conformance import s3
     s3(base, secret, Runtime)
+    from smb_conformance import smb
+    smb(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)

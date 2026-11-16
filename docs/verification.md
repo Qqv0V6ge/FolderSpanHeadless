@@ -117,3 +117,30 @@ tools/sftp_conformance.py 使用独立的 examples/sftp_peer.rs 对端，已在�
 tools/s3_conformance.py 接入共用平台套件，并分别在固定普通版 JVM 和 Rust release 通过。独立 Python 标准库对端验证实际请求的 SigV4/HMAC、令牌、Host/路径/查询规范化、300 项分页、目录标记、中文/特殊字符、复制/移动/冲突、复制完成后删除、2 MiB 下载与上传、三片 multipart 的字节/ETag/哈希及不确定写错误不重试。临时宿主和对端均已清理，没有使用生产账号，也未改动固定 Web。
 
 S3 真实服务、范围/持久续传与高级存储功能尚未验收；SMB、NFS v3/v4.0 及其余计划继续待办，3.4 不勾选。Linux 包仍为 preview，不宣称可完整替代 JVM。
+
+## SMB 阶段
+
+仍在 Linux 主开发机 fedora、/home/webb/FolderSpanProjects/FolderSpanHeadlessRust 实施。采用精确锁定的 smb2 0.26.0，继续使用 Rust 1.88.0，没有修改系统默认工具链。通过 Connection/Session/Tree 和底层消息复用 NTLM、签名、请求关联、服务器复制与 TCP 生命周期；不使用高层的自动名称映射、DFS 转向或重连。用户名、密码、域和共享名均来自显式配置；网络打开正文及宿主持有的密码值会清零，运行时无需 Java、Samba、Podman 或系统挂载。
+
+实现 SMB 2.0.2/2.1/3.0/3.0.2/3.1.1 签名认证、元数据/隐藏与重解析标记、128 项平台分页、创建/删除/仅删除空目录、重命名/移动、递归删除及 FSCTL 服务器端复制。每个操作/传输独立持有连接；父句柄释放不关闭已创建的传输。每级路径包括共享根都用 FILE_OPEN_REPARSE_POINT 查询属性，重解析点或非目录父节点返回 403；最终打开仍带该选项。源路径和目标路径都检查。移动预先检查目标冲突，不跟随 DFS。
+
+读写最多 64 KiB，目录响应最多 64 KiB/轮、总量 8 MiB/100000 项，路径最多 256 级。验证目录记录偏移、UTF-16 长度/名称、大小、请求/响应命令、状态、结构和读写长度。创建/关闭/flush/set-info 采用实际响应确认；截断、无效偏移或异常长度失败。成功写入后关闭前 flush；取消会标记连接死亡并唤醒等待者。缺省配置仍可创建句柄，缺少共享名的实际操作按固定 JVM 返回 409。
+
+真实对端为私有 rootless Podman Samba 4.22.11-Debian-4.22.11+dfsg-0+deb13u1，镜像由本仓库 tools/smb-test.Dockerfile 构建。只把 tools 作为构建上下文，未带入固定上游、Pro、凭据或 Web 制品。测试共享和账号临时创建，只向主机 loopback 发布端口；服务与临时目录均清理。实际就绪检查执行 SMB 协商，不能把端口代理接受 TCP 当成 Samba 已启动。服务需要的 /run/samba/ncalrpc 在容器内准备。
+
+2 项原始名称/目录编解码及模拟连接测试通过，完整 Rust 回归 74 项通过，JDK 与 Samba 专项默认忽略。Samba 专项显式运行通过：五种签名方言分别覆盖 300 项目录、中文路径/日期、服务器复制及内容比对、文件/目录移动、递归删除、2 MiB 读写、未知长度上传、父连接释放、错误密码和实际符号链接拒绝。模拟对端额外证明重解析父目录触发 403 时不再打开叶子，以及连接关闭会唤醒未返回的请求；全部 CREATE 带 FILE_OPEN_REPARSE_POINT。
+
+tools/smb_conformance.py 已接入平台共用套件，固定普通版 JVM 和 Rust release 分别完成同一 Samba 矩阵。SMB3.0、SMB3.1.1 的强制加密共享在两个宿主均返回 500，作为明确的拒绝用例记录，不能声称已实现此类共享的读写。五种签名模式则通过完整操作检查。未知/特殊 NAS、Windows 服务、IPv6、跨平台行为及高级存储仍待覆盖。
+
+共用故障代理在服务端成功确认第一次 WRITE 后丢弃响应并断开 TCP；两端均返回失败，实际文件保留 abc，计数为 1 次 WRITE/1 次服务端成功确认，没有重放。固定 JVM 在该故障下实测约等待 60 秒，套件只对这条等待使用 75 秒读取窗口，并继续处理管理心跳；普通检查仍使用原窗口。不把超时前尚未结束误判为成功。
+
+严格 Clippy、格式、5 项 Python 制品工具回归、OpenSpec 严格验证和 release 构建通过。生产许可清单重新收集为 369 个依赖包，保持 Cargo.lock/逐文件哈希核验。新依赖未要求新增许可覆盖。便携包仍为 Linux x64 preview，SMB 阶段不勾选总项 3.4；NFS v3/v4.0、云盘、存储高级功能、内容加密和整体发行验收继续待办。
+
+复现 Linux Samba 专项：
+
+```sh
+podman build -t localhost/folderspan-headless-rust-smb-test:debian13 -f tools/smb-test.Dockerfile tools
+cargo test --test networks_smb --locked -- --ignored --nocapture
+# FOLDERSPAN_SMB_TEST_PROTOCOL 可选 SMB2_02/SMB2_10/SMB3_00/SMB3_02/SMB3_11；
+# FOLDERSPAN_SMB_TEST_ENCRYPT=1 验证强制加密共享的失败行为。
+```
