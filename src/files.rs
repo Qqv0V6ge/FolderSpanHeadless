@@ -651,8 +651,60 @@ fn rename_no_replace(src: &Dir, name: &Path, dst: &Dir, new: &Path) -> Result<()
     }
     #[cfg(windows)]
     {
-        let _ = (src, name, dst, new);
-        anyhow::bail!("Windows handle-relative rename adapter is not yet validated")
+        use cap_std::fs::{MetadataExt, OpenOptionsExt};
+        use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
+            FILE_RENAME_INFO, FileRenameInfo, SYNCHRONIZE, SetFileInformationByHandle,
+        };
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .access_mode(DELETE | SYNCHRONIZE | FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .follow(FollowSymlinks::No);
+        let file = src.open_with(name, &options)?;
+        let metadata = file.metadata()?;
+        ensure!(
+            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "invalid move source"
+        );
+        let target = new.as_os_str().encode_wide().collect::<Vec<_>>();
+        let name_bytes = target
+            .len()
+            .checked_mul(2)
+            .context("rename name exceeds limit")?;
+        let bytes = std::mem::size_of::<FILE_RENAME_INFO>()
+            .checked_add(name_bytes)
+            .context("rename buffer exceeds limit")?;
+        let length = u32::try_from(bytes)?;
+        // u64 storage preserves native structure alignment on both x64 and arm64.
+        let mut storage = vec![0u64; bytes.div_ceil(8)];
+        let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        let result = unsafe {
+            (*info).Anonymous.ReplaceIfExists = 0;
+            (*info).RootDirectory = dst.as_raw_handle().cast();
+            (*info).FileNameLength = u32::try_from(name_bytes)?;
+            std::ptr::copy_nonoverlapping(
+                target.as_ptr(),
+                storage
+                    .as_mut_ptr()
+                    .cast::<u8>()
+                    .add(std::mem::offset_of!(FILE_RENAME_INFO, FileName))
+                    .cast::<u16>(),
+                target.len(),
+            );
+            SetFileInformationByHandle(
+                file.as_raw_handle().cast(),
+                FileRenameInfo,
+                info.cast(),
+                length,
+            )
+        };
+        if result == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(())
     }
 }
 pub fn roots() -> Value {

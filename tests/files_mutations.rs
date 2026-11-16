@@ -1,0 +1,114 @@
+use folderspan_headless_rust::{
+    config::canonical_path, files::FilePolicy, reply::Reply, session::Session,
+};
+use serde_json::{Value, json};
+
+#[test]
+fn file_and_directory_rename_move_are_handle_relative_and_never_replace() {
+    let root = tempfile::tempdir_in(canonical_path(&std::env::temp_dir()).unwrap()).unwrap();
+    let private = root.path().join("private");
+    std::fs::create_dir(&private).unwrap();
+    std::fs::write(private.join("credential"), b"secret").unwrap();
+    let session = Session::new(&private).unwrap();
+    let policy = FilePolicy {
+        private: vec![private.clone()],
+    };
+    let a = root.path().join("source");
+    let b = root.path().join("destination");
+    std::fs::create_dir(&a).unwrap();
+    std::fs::create_dir(&b).unwrap();
+    let call = |operation: &str, value: Value| {
+        policy.handle(
+            "POST",
+            &format!("/api/web-ui/platform/files/{operation}"),
+            &serde_json::to_vec(&value).unwrap(),
+            &session,
+        )
+    };
+    let source = a.join("中文.txt");
+    std::fs::write(&source, b"original").unwrap();
+    call(
+        "rename",
+        json!({"path":a,"oldName":"中文.txt","newName":"renamed-文.txt"}),
+    )
+    .unwrap();
+    let renamed = a.join("renamed-文.txt");
+    assert!(!source.exists());
+    assert_eq!(std::fs::read(&renamed).unwrap(), b"original");
+    std::fs::write(a.join("occupied"), b"keep").unwrap();
+    let error = call(
+        "rename",
+        json!({"path":a,"oldName":"renamed-文.txt","newName":"occupied"}),
+    )
+    .unwrap_err();
+    assert_eq!(Reply::from_error(error).status, 409);
+    assert_eq!(std::fs::read(a.join("occupied")).unwrap(), b"keep");
+    assert_eq!(std::fs::read(&renamed).unwrap(), b"original");
+    let moved = b.join("moved");
+    call("move", json!({"from":renamed,"to":moved})).unwrap();
+    assert!(!renamed.exists());
+    assert_eq!(std::fs::read(&moved).unwrap(), b"original");
+    assert!(call("move", json!({"from":moved,"to":private.join("new")})).is_err());
+    assert!(
+        call(
+            "move",
+            json!({"from":root.path(),"to":root.path().join("ancestor")})
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read(&moved).unwrap(), b"original");
+    assert_eq!(
+        std::fs::read(private.join("credential")).unwrap(),
+        b"secret"
+    );
+    let directory = a.join("directory");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("child"), b"child").unwrap();
+    call(
+        "rename",
+        json!({"path":a,"oldName":"directory","newName":"renamed-dir"}),
+    )
+    .unwrap();
+    let moved_dir = b.join("moved-dir");
+    call("move", json!({"from":a.join("renamed-dir"),"to":moved_dir})).unwrap();
+    assert_eq!(std::fs::read(moved_dir.join("child")).unwrap(), b"child");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_junction_parents_and_leaf_are_not_renamed_or_followed() {
+    let root = tempfile::tempdir_in(canonical_path(&std::env::temp_dir()).unwrap()).unwrap();
+    let private = root.path().join("private");
+    std::fs::create_dir(&private).unwrap();
+    std::fs::write(private.join("credential"), b"secret").unwrap();
+    let alias = root.path().join("alias");
+    let result = std::process::Command::new("cmd.exe")
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(&alias)
+        .arg(&private)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "junction fixture failed: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let session = Session::new(&private).unwrap();
+    let policy = FilePolicy {
+        private: vec![private.clone()],
+    };
+    for from in [&alias, &alias.join("credential")] {
+        let result = policy.handle(
+            "POST",
+            "/api/web-ui/platform/files/move",
+            &serde_json::to_vec(&json!({"from":from,"to":root.path().join("moved")})).unwrap(),
+            &session,
+        );
+        assert!(result.is_err());
+    }
+    assert_eq!(
+        std::fs::read(private.join("credential")).unwrap(),
+        b"secret"
+    );
+    std::fs::remove_dir(&alias).unwrap();
+}

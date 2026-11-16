@@ -20,7 +20,10 @@ struct Host {
 }
 impl Host {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(
+            folderspan_headless_rust::config::canonical_path(&std::env::temp_dir()).unwrap(),
+        )
+        .unwrap();
         let private = root.path().join("private");
         std::fs::create_dir(&private).unwrap();
         let session = Session::new(&private).unwrap();
