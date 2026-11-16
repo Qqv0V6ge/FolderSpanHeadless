@@ -3,6 +3,7 @@ use crate::{
     http_directory::HttpDirectory,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
     session::Session,
+    sftp::Sftp,
     webdav::WebDav,
     wire::BODY_LIMIT,
 };
@@ -32,6 +33,13 @@ struct Config {
 impl Drop for Config {
     fn drop(&mut self) {
         self.password.zeroize();
+        if let Some(Value::String(key)) = self
+            .extras
+            .get_mut("sftp")
+            .and_then(|v| v.get_mut("privateKey"))
+        {
+            key.zeroize();
+        }
     }
 }
 #[derive(Deserialize)]
@@ -75,6 +83,7 @@ pub struct Entry {
 }
 #[derive(Clone)]
 enum Client {
+    Sftp(Sftp),
     Ftp(Ftp),
     Http(HttpDirectory),
     WebDav(WebDav),
@@ -87,6 +96,7 @@ impl Client {
         Ok(match self {
             Self::Http(c) => Self::Http(c.transfer()?),
             Self::Ftp(c) => Self::Ftp(c.clone()),
+            Self::Sftp(c) => Self::Sftp(c.clone()),
             Self::WebDav(c) => Self::WebDav(c.transfer()?),
         })
     }
@@ -94,6 +104,7 @@ impl Client {
         match self {
             Self::Http(c) => c.list(path).await,
             Self::Ftp(c) => c.list(path).await,
+            Self::Sftp(c) => c.list(path).await,
             Self::WebDav(c) => c.list(path).await,
         }
     }
@@ -106,6 +117,7 @@ impl Client {
         match self {
             Self::Http(c) => c.download(path, size, output).await,
             Self::Ftp(c) => c.download(path, size, output).await,
+            Self::Sftp(c) => c.download(path, size, output).await,
             Self::WebDav(c) => c.download(path, size, output).await,
         }
     }
@@ -119,6 +131,7 @@ impl Client {
         match self {
             Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
             Self::Ftp(c) => c.mutate(operation, path, destination, directory).await,
+            Self::Sftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
         }
     }
@@ -132,6 +145,7 @@ impl Client {
         match self {
             Self::WebDav(c) => c.upload(path, size, input, consumed).await,
             Self::Ftp(c) => c.upload(path, size, input, consumed).await,
+            Self::Sftp(c) => c.upload(path, size, input, consumed).await,
             Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
         }
     }
@@ -169,7 +183,7 @@ fn capabilities(writable: bool) -> Value {
 pub async fn handle(
     method: &str,
     raw: &str,
-    body: Vec<u8>,
+    mut body: Vec<u8>,
     session: &Arc<Session>,
 ) -> Result<Reply> {
     ensure!(body.len() <= BODY_LIMIT, "network message too large");
@@ -179,7 +193,9 @@ pub async fn handle(
         .context("invalid network route")?;
     let query = crate::wire::query(query);
     if method == "POST" && operation.is_empty() {
-        let input: Open = serde_json::from_slice(&body)?;
+        let parsed = serde_json::from_slice::<Open>(&body);
+        body.zeroize();
+        let input = parsed?;
         ensure!(
             (1..=128).contains(&input.callback_id.len()),
             "invalid network callback"
@@ -202,6 +218,14 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = match input.config.protocol.as_str() {
+            "SFTP" => Client::Sftp(Sftp::new(
+                &input.config.host,
+                &input.config.username,
+                &input.config.password,
+                &input.config.extras,
+                session,
+                &input.callback_id,
+            )?),
             "FTP" => Client::Ftp(Ftp::new(
                 &input.config.host,
                 &input.config.username,
@@ -468,4 +492,39 @@ pub async fn handle(
         }
         _ => Ok(Reply::error(404, "not_found", "unknown network operation")),
     }
+}
+
+pub(crate) fn safe_segment(name: &str) -> bool {
+    let trimmed = name.trim();
+    !trimmed.is_empty() && !matches!(trimmed, "." | "..") && !name.contains(['/', '\\', '\0'])
+}
+pub(crate) fn endpoint(input: &str, default: u16) -> Result<(String, u16)> {
+    let input = input.trim();
+    ensure!(
+        !input.is_empty() && !input.chars().any(char::is_control),
+        "invalid remote host"
+    );
+    let (host, port) = if let Some(ip) = input.strip_prefix('[') {
+        let (host, tail) = ip
+            .split_once(']')
+            .context("invalid bracketed remote host")?;
+        let port = if tail.is_empty() {
+            default
+        } else {
+            tail.strip_prefix(':')
+                .context("invalid remote port")?
+                .parse()?
+        };
+        (host, port)
+    } else if input.matches(':').count() == 1 {
+        let (host, port) = input.rsplit_once(':').unwrap();
+        (host, port.parse()?)
+    } else {
+        (input, default)
+    };
+    ensure!(
+        !host.is_empty() && port > 0 && !host.contains(['/', '\\', '@', '?', '#', '[', ']']),
+        "invalid remote endpoint"
+    );
+    Ok((host.to_owned(), port))
 }

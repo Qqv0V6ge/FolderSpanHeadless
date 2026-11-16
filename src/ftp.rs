@@ -1,5 +1,5 @@
 use crate::{
-    networks::{DownloadPart, Entry},
+    networks::{DownloadPart, Entry, endpoint, safe_segment},
     reply::{PlatformFailure, ResourceUnavailable},
 };
 use anyhow::{Context, Result, ensure};
@@ -110,46 +110,12 @@ fn copy_failure(error: FtpError) -> anyhow::Error {
     }
     failure(error)
 }
-fn segment(name: &str) -> bool {
-    let trimmed = name.trim();
-    !trimmed.is_empty() && !matches!(trimmed, "." | "..") && !name.contains(['/', '\\', '\0'])
-}
 fn boolean(result: suppaftp::FtpResult<()>) -> Result<bool> {
     match result {
         Ok(()) => Ok(true),
         Err(FtpError::UnexpectedResponse(_)) => Ok(false),
         Err(e) => Err(failure(e)),
     }
-}
-pub(crate) fn endpoint(input: &str, default: u16) -> Result<(String, u16)> {
-    let input = input.trim();
-    ensure!(
-        !input.is_empty() && !input.chars().any(char::is_control),
-        "invalid remote host"
-    );
-    let (host, port) = if let Some(ip) = input.strip_prefix('[') {
-        let (host, tail) = ip
-            .split_once(']')
-            .context("invalid bracketed remote host")?;
-        let port = if tail.is_empty() {
-            default
-        } else {
-            tail.strip_prefix(':')
-                .context("invalid remote port")?
-                .parse()?
-        };
-        (host, port)
-    } else if input.matches(':').count() == 1 {
-        let (host, port) = input.rsplit_once(':').unwrap();
-        (host, port.parse()?)
-    } else {
-        (input, default)
-    };
-    ensure!(
-        !host.is_empty() && port > 0 && !host.contains(['/', '\\', '@', '?', '#', '[', ']']),
-        "invalid remote endpoint"
-    );
-    Ok((host.to_owned(), port))
 }
 impl Ftp {
     pub fn new(
@@ -197,7 +163,7 @@ impl Ftp {
         let parts = normal.trim_matches('/');
         ensure!(
             !path.contains(['\r', '\n', '\0'])
-                && (parts.is_empty() || parts.split('/').all(segment)),
+                && (parts.is_empty() || parts.split('/').all(safe_segment)),
             "invalid FTP path"
         );
         Ok(path)
@@ -256,7 +222,7 @@ impl Ftp {
             ensure!(entries.len() < 100_000, PlatformFailure);
             let file: File = line.parse().map_err(|_| PlatformFailure)?;
             let name = file.name();
-            if !segment(name) {
+            if !safe_segment(name) {
                 continue;
             }
             let dir = file.is_directory();

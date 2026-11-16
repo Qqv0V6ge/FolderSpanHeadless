@@ -14,7 +14,7 @@
 | RSA 身份、证书、SHA256withRSA | 已实现基础 | 持久化、签名正反例；跨语言加密格式仍待实现 |
 | 实例互斥 | 已实现 | Linux JVM FileChannel / Rust 双向锁和正常退出实测 |
 | FTP、FTPS | 基础实现，Linux 与固定 JVM 共用检查通过 | 主动/被动、六种编码、Unix/DOS LIST、隐藏/符号链接、128 项分页、流式读写、服务器复制、移动冲突和取消；FTPS 沿用 JVM 的有效期/主机名策略，CA 链不作为默认拒绝条件；其他 LIST 方言、真实服务及续传待验收 |
-| SFTP | 待实现 | 必须保留浏览器主机密钥审批、取消和连接所有权 |
+| SFTP v3 | 基础实现，Linux 与固定 JVM 共用检查通过 | 浏览器密钥审批、密码/私钥、显式 known_hosts（哈希、通配符、端口）、逐级 lstat、64 KiB 下载、32 KiB 写入、有界编解码、原样二进制句柄与扩展；SSH 证书信任条目、其他 SFTP 版本及真实服务待验收 |
 | SMB | 待实现 | SMB 协议行为与 Windows arm64 依赖验收 |
 | HTTP 目录 | 已实现，Linux 与固定 JVM 共用检查通过 | 同源/根边界、HTML 解析、Unicode、128 项分页、只读权限、有界下载/取消、重定向凭据保护 |
 | WebDAV | 已实现，Linux 与固定 JVM 共用检查通过 | Basic/Digest/Token、自定义认证头、XML 元数据、路径编码、流式读写、COPY/MOVE 覆盖规则、上传长度与背压取消、不确定写入不重放 |

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 def main(target):
@@ -55,11 +56,18 @@ def main(target):
         override = ROOT / "licenses" / (package["name"] + "-" + package["version"])
         if not texts and (override / "override.json").is_file():
             info = json.loads((override / "override.json").read_text())
-            revision = json.loads((source / ".cargo_vcs_info.json").read_text())["git"]["sha1"]
-            if info["license"] != package["license"] or info["revision"] != revision:
+            vcs = json.loads((source / ".cargo_vcs_info.json").read_text())["git"]
+            if info["license"] != package["license"] or info["revision"] != vcs["sha1"] or info.get("dirty", False) != vcs.get("dirty", False):
                 raise ValueError("License override must be reviewed for " + package["name"])
-            for name in ["LICENSE-MIT", "NOTICE"]:
-                if hashlib.sha256((override / name).read_bytes()).hexdigest() != info["files"][name]:
+            if info.get("archiveSha256"):
+                packages = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+                archive = next((p.get("checksum") for p in packages if p["name"] == package["name"] and p["version"] == package["version"]), None)
+                if archive != info["archiveSha256"]:
+                    raise ValueError("License archive changed for " + package["name"])
+            if "NOTICE" not in info["files"] or not ({"LICENSE-MIT", "LICENSE-APACHE"} & info["files"].keys()):
+                raise ValueError("License override is incomplete")
+            for name, digest in info["files"].items():
+                if name not in {"LICENSE-MIT", "LICENSE-APACHE", "NOTICE"} or hashlib.sha256((override / name).read_bytes()).hexdigest() != digest:
                     raise ValueError("License override changed for " + package["name"])
                 shutil.copy2(override / name, dest / name)
                 texts.append(name)

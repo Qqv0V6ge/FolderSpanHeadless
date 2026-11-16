@@ -85,3 +85,17 @@ A direct JDK 17 Commons Net/Python FTP_TLS minimal comparison identified Java da
 Async uploads preserve terminal status/error classification instead of flattening failures into generic 500; length errors remain 409. Stat splits the original display path before normalization, matching StorageProvider and avoiding trailing-space/separator aliases.
 
 The suppaftp 12.2.1, asn1-rs-impl 0.2.0 and lazy-regex-proc_macros 3.6.2 crates omit workspace license texts. Original MIT texts, source notices and hashes are pinned to exact Cargo VCS commits; collection checks license identifiers/revisions/hashes and refuses changed overrides. Overall implementation remains incomplete.
+
+## SFTP v3 stage
+
+Implemented on the same Linux host/directory. Russh handles SSH key exchange/signatures/authentication. Host trust uses the browser sftp-host-key SHA256 callback or explicit known_hosts keys, patterns/negation, ports and hashes. Only supplied password/private-key credentials are used. Each operation/transfer owns its TCP socket; close interrupts sockets and pending approval callbacks. Credential request bodies and private-key temporaries are zeroized.
+
+The native v3 codec bounds packets to 256 KiB and validates IDs/types, attribute masks, lengths and trailing bytes. Reads are 64 KiB and writes 32 KiB; directory names are bounded to 8 MiB/100000 entries. Handles/extensions retain opaque bytes. supported/supported2 copy-file capability parsing matches pinned Apache SSHD. Russh-sftp is a development peer only; runtime uses this repository's codec. Fixed vectors cover non-UTF-8 bytes, binary attributes/extensions, IDs, truncation and oversized rejection.
+
+Four SFTP integration and four codec/host-pattern checks pass. The full Rust suite has 68 passing tests and strict Clippy passes. Coverage includes approval-before-auth, allow/deny, forty interrupted approvals, password/private keys, hashed/changed keys, Unicode/trailing spaces, pages, copy/move conflicts, prefix symlink/special-file rejection, 2 MiB streams, unknown lengths, independent transfer lifetime, cancellation and uncertain-write evidence.
+
+tools/sftp_conformance.py passed on pinned standard JVM and Rust release with examples/sftp_peer.rs, covering authentication/approvals, metadata/pages, copy/move, path guards, streams, ownership and failed writes. Build the example with cargo build --example sftp_peer --locked first. It binds loopback and generates temporary test credentials in private state; processes/credentials are cleaned. The shared platform suite now includes it.
+
+This is v3 groundwork: other SFTP versions, certificate known_hosts entries and real-server combinations remain outstanding. Revoked/unsupported trust entries fail closed without falling back to browser approval. SMB/S3/NFS v3/v4 and the remaining overall plan are incomplete.
+
+Missing dependency license texts are pinned by version and bound to Cargo.lock archive checksums/VCS hints/dirty flags. Russh-util 0.52.0 has a dirty VCS hint; its published archive checksum identifies actual source, without claiming Git identity. Apache-2.0 text follows its package declaration. Five artifact-tool regressions cover changed dirty flags, archives and license text.

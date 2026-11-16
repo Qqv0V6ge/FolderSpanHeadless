@@ -14,6 +14,8 @@ pub mod reply;
 pub mod security;
 pub mod server;
 pub mod session;
+pub mod sftp;
+mod sftp_wire;
 pub mod tls;
 pub mod tls_client;
 pub mod transport;

@@ -15,7 +15,8 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | HTTP directory | Implemented; Linux and pinned JVM shared checks passed | Origin/root boundaries, HTML/Unicode, 128-entry pages, read-only enforcement, bounded downloads/cancellation and credential-safe redirects |
 | WebDAV | Implemented; Linux and pinned JVM shared checks passed | Basic/Digest/Token and custom headers, XML metadata, path encoding, streaming I/O, COPY/MOVE overwrite rules, upload lengths/backpressure cancellation and no uncertain-write replay |
 | FTP/FTPS | Foundations implemented; Linux and pinned JVM shared checks passed | Active/passive, six encodings, Unix/DOS LIST, hidden/symlink metadata, pages, streams, server copy, move conflicts and cancellation; pinned validity/hostname policy without default CA-path rejection; other LIST dialects, real servers and resume outstanding |
-| SFTP, SMB, S3 | Not implemented | Full protocol behavior, permissions and cancellation |
+| SFTP v3 | Foundations implemented; Linux and pinned JVM shared checks passed | Browser host-key approvals, password/private keys, explicit known_hosts, prefix lstat guards, bounded streams/codec, opaque handles/extensions; certificate trust entries, other SFTP versions and real services outstanding |
+| SMB, S3 | Not implemented | Full protocol behavior, permissions and cancellation |
 | NFS v3 and v4.0 | Not implemented | Existing RPC/XDR behavior must be ported; v3-only support is insufficient |
 | Cloud accounts and official authorization | Not implemented | Preserve Pro distribution boundary and complete authorization flows |
 | Resume, versions and native sharing | Not implemented | Include uncertain-write evidence and prohibit automatic replay |

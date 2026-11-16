@@ -430,6 +430,8 @@ def run(base, secret):
     from ftp_conformance import ftp, ftps
     ftp(base, secret, Runtime)
     ftps(base, secret, Runtime)
+    from sftp_conformance import sftp
+    sftp(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)

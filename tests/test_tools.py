@@ -102,6 +102,18 @@ class ArtifactTests(unittest.TestCase):
             with patch.object(collect_licenses, "ROOT", root), patch.object(
                     collect_licenses.subprocess, "check_output", return_value=json.dumps(metadata).encode()):
                 collect_licenses.main("x86_64-unknown-linux-gnu")
+                vcs.write_text(json.dumps({"git": {"sha1": "pinned", "dirty": True}}))
+                with self.assertRaises(ValueError):
+                    collect_licenses.main("x86_64-unknown-linux-gnu")
+                vcs.write_text(json.dumps({"git": {"sha1": "pinned"}}))
+                manifest = json.loads((override / "override.json").read_text())
+                manifest["archiveSha256"] = "pinned-archive"
+                (override / "override.json").write_text(json.dumps(manifest))
+                (root / "Cargo.lock").write_text('[[package]]\nname="test"\nversion="1"\nchecksum="changed-archive"\n')
+                with self.assertRaises(ValueError):
+                    collect_licenses.main("x86_64-unknown-linux-gnu")
+                (root / "Cargo.lock").write_text('[[package]]\nname="test"\nversion="1"\nchecksum="pinned-archive"\n')
+                collect_licenses.main("x86_64-unknown-linux-gnu")
                 vcs.write_text(json.dumps({"git": {"sha1": "changed"}}))
                 with self.assertRaises(ValueError):
                     collect_licenses.main("x86_64-unknown-linux-gnu")
