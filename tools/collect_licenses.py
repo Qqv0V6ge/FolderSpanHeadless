@@ -1,5 +1,6 @@
 """Collect Cargo dependency license texts without shipping dependency source trees."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -18,6 +19,8 @@ def main(target):
         selected.add(node)
         pending.extend(dep["pkg"] for dep in nodes[node]["deps"] if any(kind["kind"] != "dev" for kind in dep["dep_kinds"]))
     output = ROOT / ".cache/third-party-licenses" / target
+    if output.exists():
+        shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
     index = []
     for package in metadata["packages"]:
@@ -30,9 +33,9 @@ def main(target):
         for path in sorted(source.rglob("*")):
             if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")):
                 relative = path.relative_to(source)
-                target = dest / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, target)
+                license_target = dest / relative
+                license_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, license_target)
                 texts.append(relative.as_posix())
         if not texts and package["name"] == "yasna" and package["version"] == "0.5.2":
             # shortcut: yasna 0.5.2 omits separate license files; review this override when upgrading it.
@@ -40,10 +43,23 @@ def main(target):
             notice = (source / "src/lib.rs").read_text().split("\n\n", 1)[0]
             (dest / "NOTICE").write_text(notice + "\n")
             texts = ["LICENSE-APACHE", "NOTICE"]
+        if not texts and package["name"] == "selectors" and package["version"] == "0.41.0" and package["license"] == "MPL-2.0":
+            # shortcut: selectors 0.41.0 omits its license file; review this fallback when upgrading.
+            shutil.copy2(ROOT / "licenses/MPL-2.0.txt", dest / "LICENSE-MPL-2.0")
+            notice = (source / "lib.rs").read_text().split("\n\n", 1)[0]
+            revision = json.loads((source / ".cargo_vcs_info.json").read_text())["git"]["sha1"]
+            notice += "\n\nUnmodified source: https://crates.io/api/v1/crates/selectors/0.41.0/download\n"
+            notice += "Upstream revision: https://github.com/servo/stylo/tree/" + revision + "/selectors\n"
+            (dest / "NOTICE").write_text(notice)
+            texts = ["LICENSE-MPL-2.0", "NOTICE"]
         if not texts:
             raise ValueError("License texts missing for " + package["name"])
         index.append({"name": package["name"], "version": package["version"], "license": package["license"], "texts": texts})
     (output / "index.json").write_text(json.dumps(index, indent=2) + "\n")
+    files = {path.relative_to(output).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+             for path in output.rglob("*") if path.is_file()}
+    manifest = {"version": 1, "target": target, "cargoLockSha256": hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest(), "files": files}
+    (output / "bundle.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"Collected licenses for {len(index)} packages")
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

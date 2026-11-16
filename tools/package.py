@@ -32,6 +32,22 @@ def validate_binary(path, target):
     if not valid:
         raise ValueError("Native binary architecture does not match target")
 
+def verify_licenses(directory, target, cargo_lock):
+    manifest_path = directory / "bundle.json"
+    if not manifest_path.is_file():
+        raise ValueError("Run tools/collect_licenses.py for the current lock and target")
+    manifest = json.loads(manifest_path.read_text())
+    if manifest.get("version") != 1 or manifest.get("target") != target or manifest.get("cargoLockSha256") != hashlib.sha256(cargo_lock.read_bytes()).hexdigest():
+        raise ValueError("License bundle does not match Cargo.lock and target")
+    files = manifest.get("files", {})
+    actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file() and path != manifest_path}
+    if not files or "index.json" not in files or set(files) != actual:
+        raise ValueError("License bundle inventory mismatch")
+    for relative, digest in files.items():
+        path = directory / relative
+        if Path(relative).is_absolute() or ".." in Path(relative).parts or path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError("License bundle content mismatch")
+
 def package(target, binary, web, destination):
     validate_binary(binary, target)
     lock = json.loads((ROOT / "upstream.lock.json").read_text())
@@ -55,8 +71,7 @@ def package(target, binary, web, destination):
         pending.parent.mkdir(parents=True)
         shutil.copy2(ROOT / "openspec/changes/rust-host-parity/tasks.md", pending)
         licenses = ROOT / ".cache/third-party-licenses" / target
-        if not (licenses / "index.json").is_file():
-            raise ValueError("Run tools/collect_licenses.py first")
+        verify_licenses(licenses, target, ROOT / "Cargo.lock")
         shutil.copytree(licenses, stage / "third-party-licenses")
         sums = []
         for file in sorted(stage.rglob("*")):

@@ -5,9 +5,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import web_artifact
+import collect_licenses
 spec = importlib.util.spec_from_file_location("portable_package", Path(__file__).resolve().parents[1] / "tools/package.py")
 portable = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(portable)
@@ -33,6 +35,50 @@ class ArtifactTests(unittest.TestCase):
             (root / "index.html").unlink()
             with self.assertRaises(ValueError):
                 web_artifact.verify(root, lock)
+
+    def test_license_bundle_rejects_stale_lock_extra_and_modified_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            lock = root / "Cargo.lock"
+            lock.write_text("fixed dependencies")
+            bundle = root / "licenses"
+            bundle.mkdir()
+            (bundle / "index.json").write_text("[]")
+            (bundle / "LICENSE").write_text("pinned license")
+            manifest = {"version": 1, "target": "x86_64-unknown-linux-gnu",
+                        "cargoLockSha256": hashlib.sha256(lock.read_bytes()).hexdigest(),
+                        "files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in bundle.iterdir()}}
+            (bundle / "bundle.json").write_text(json.dumps(manifest))
+            portable.verify_licenses(bundle, "x86_64-unknown-linux-gnu", lock)
+            lock.write_text("changed dependencies")
+            with self.assertRaises(ValueError):
+                portable.verify_licenses(bundle, "x86_64-unknown-linux-gnu", lock)
+            lock.write_text("fixed dependencies")
+            (bundle / "extra").write_text("untracked")
+            with self.assertRaises(ValueError):
+                portable.verify_licenses(bundle, "x86_64-unknown-linux-gnu", lock)
+            (bundle / "extra").unlink()
+            (bundle / "LICENSE").write_text("changed license")
+            with self.assertRaises(ValueError):
+                portable.verify_licenses(bundle, "x86_64-unknown-linux-gnu", lock)
+
+    def test_collector_manifest_keeps_target_string(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            source.mkdir()
+            (source / "LICENSE").write_text("test license")
+            (root / "Cargo.lock").write_text("test lock")
+            metadata = {"resolve": {"root": "app", "nodes": [
+                {"id": "app", "deps": [{"pkg": "dep", "dep_kinds": [{"kind": None}]}]},
+                {"id": "dep", "deps": []}]},
+                "packages": [{"id": "dep", "name": "test", "version": "1", "license": "MIT",
+                              "manifest_path": str(source / "Cargo.toml")}]}
+            with patch.object(collect_licenses, "ROOT", root), patch.object(
+                    collect_licenses.subprocess, "check_output", return_value=json.dumps(metadata).encode()):
+                collect_licenses.main("x86_64-unknown-linux-gnu")
+            bundle = root / ".cache/third-party-licenses/x86_64-unknown-linux-gnu"
+            portable.verify_licenses(bundle, "x86_64-unknown-linux-gnu", root / "Cargo.lock")
 
     def test_binary_target_must_match(self):
         with tempfile.TemporaryDirectory() as temp:
