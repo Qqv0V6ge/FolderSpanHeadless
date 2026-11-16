@@ -440,6 +440,8 @@ def run(base, secret):
     nfs(base, secret, Runtime)
     from storage_conformance import storage
     storage(base, secret, Runtime)
+    from nextcloud_conformance import nextcloud
+    nextcloud(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)

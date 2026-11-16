@@ -60,6 +60,7 @@ pub struct WebDav {
     headers: HeaderMap,
     digest: Option<Arc<Digest>>,
     client: Client,
+    nextcloud_ids: bool,
 }
 fn value(text: &str) -> Result<HeaderValue> {
     let mut value = HeaderValue::from_str(text)?;
@@ -167,7 +168,20 @@ impl WebDav {
             headers,
             digest,
             client: client()?,
+            nextcloud_ids: false,
         })
+    }
+    pub(crate) fn nextcloud(
+        root: &str,
+        user: &str,
+        password: &str,
+        separator: &str,
+        client: Client,
+    ) -> Result<Self> {
+        let mut value = Self::new(root, user, password, separator, &serde_json::json!({}))?;
+        value.client = client;
+        value.nextcloud_ids = true;
+        Ok(value)
     }
     pub fn transfer(&self) -> Result<Self> {
         let mut copy = self.clone();
@@ -333,14 +347,18 @@ impl WebDav {
         Ok(())
     }
     pub fn parse(&self, xml: &str, requested: &str) -> Result<Vec<Entry>> {
-        let document = roxmltree::Document::parse_with_options(
-            xml,
-            roxmltree::ParsingOptions {
-                nodes_limit: 200_000,
-                ..Default::default()
-            },
-        )
-        .map_err(|_| PlatformFailure)?;
+        let document = if self.nextcloud_ids {
+            crate::nextcloud::xml(xml)?
+        } else {
+            roxmltree::Document::parse_with_options(
+                xml,
+                roxmltree::ParsingOptions {
+                    nodes_limit: 200_000,
+                    ..Default::default()
+                },
+            )
+            .map_err(|_| PlatformFailure)?
+        };
         let base = segments(&self.root).context(PlatformFailure)?;
         let requested = self.normalize(requested)?;
         let requested = requested.trim_end_matches('/');
@@ -423,13 +441,19 @@ impl WebDav {
                 },
                 updated_date: if directory {
                     -1
+                } else if self.nextcloud_ids {
+                    crate::nextcloud::http_date(tag(response, "getlastmodified"))
                 } else {
                     timestamp(tag(response, "getlastmodified"))
                 },
                 is_hidden: name.starts_with('.'),
                 is_symbolic_link: false,
-                is_symbolic_link_known: true,
-                reference: None,
+                is_symbolic_link_known: false,
+                reference: if self.nextcloud_ids {
+                    Some(serde_json::json!({"id":crate::nextcloud::file_id(response)?}))
+                } else {
+                    None
+                },
             });
         }
         Ok(entries)

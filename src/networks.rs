@@ -1,12 +1,14 @@
 use crate::{
     ftp::Ftp,
     http_directory::HttpDirectory,
+    nextcloud::Nextcloud,
     nfs::Nfs,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
     s3::S3,
     session::Session,
     sftp::Sftp,
     smb::Smb,
+    storage_accounts::Storage,
     webdav::WebDav,
     wire::BODY_LIMIT,
 };
@@ -70,7 +72,7 @@ struct PathInput {
     #[serde(default, rename = "newPath")]
     new_path: String,
     #[serde(default, rename = "newReference")]
-    _new_reference: Option<Value>,
+    new_reference: Option<Value>,
     #[serde(default, rename = "isDirectory")]
     is_directory: bool,
 }
@@ -93,6 +95,8 @@ pub struct Entry {
 }
 #[derive(Clone)]
 enum Client {
+    Nextcloud(Nextcloud),
+    OfficialCloud,
     Sftp(Sftp),
     S3(S3),
     Nfs(Nfs),
@@ -103,10 +107,25 @@ enum Client {
 }
 impl Client {
     fn writable(&self) -> bool {
-        !matches!(self, Self::Http(_))
+        match self {
+            Self::Nextcloud(c) => c.writable(),
+            Self::OfficialCloud | Self::Http(_) => false,
+            _ => true,
+        }
+    }
+    fn capabilities(&self) -> Value {
+        match self {
+            Self::Nextcloud(c) => c.capabilities(),
+            Self::OfficialCloud => {
+                json!({"read":false,"write":false,"delete":false,"rename":false,"sync":true})
+            }
+            _ => capabilities(self.writable(), !matches!(self, Self::Nfs(_))),
+        }
     }
     fn transfer(&self) -> Result<Self> {
         Ok(match self {
+            Self::Nextcloud(c) => Self::Nextcloud(c.clone()),
+            Self::OfficialCloud => Self::OfficialCloud,
             Self::Http(c) => Self::Http(c.transfer()?),
             Self::S3(c) => Self::S3(c.transfer()?),
             Self::Nfs(c) => Self::Nfs(c.clone()),
@@ -116,8 +135,13 @@ impl Client {
             Self::WebDav(c) => Self::WebDav(c.transfer()?),
         })
     }
-    async fn list(&self, path: &str) -> Result<Vec<Entry>> {
+    async fn list(&self, path: &str, reference: Option<&Value>) -> Result<Vec<Entry>> {
         match self {
+            Self::Nextcloud(c) => c.list(path, reference).await,
+            Self::OfficialCloud => Err(ResourceUnavailable(
+                "Official storage authorization is available only in the Pro edition",
+            )
+            .into()),
             Self::Http(c) => c.list(path).await,
             Self::S3(c) => c.list(path).await,
             Self::Nfs(c) => c.list(path).await,
@@ -133,9 +157,15 @@ impl Client {
         size: i64,
         output: &mpsc::Sender<DownloadPart>,
         cancel: &CancellationToken,
+        reference: Option<&Value>,
     ) -> Result<()> {
         let operation = async {
             match self {
+                Self::Nextcloud(c) => c.download(path, size, output, reference).await,
+                Self::OfficialCloud => Err(ResourceUnavailable(
+                    "Official storage authorization is available only in the Pro edition",
+                )
+                .into()),
                 Self::Http(c) => c.download(path, size, output).await,
                 Self::Ftp(c) => c.download(path, size, output).await,
                 Self::Sftp(c) => c.download(path, size, output).await,
@@ -160,8 +190,25 @@ impl Client {
         path: &str,
         destination: &str,
         directory: bool,
+        reference: Option<&Value>,
+        new_reference: Option<&Value>,
     ) -> Result<bool> {
         match self {
+            Self::Nextcloud(c) => {
+                c.mutate(
+                    operation,
+                    path,
+                    destination,
+                    directory,
+                    reference,
+                    new_reference,
+                )
+                .await
+            }
+            Self::OfficialCloud => Err(ResourceUnavailable(
+                "Official storage authorization is available only in the Pro edition",
+            )
+            .into()),
             Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
             Self::S3(c) => c.mutate(operation, path, destination, directory).await,
             Self::Nfs(c) => c.mutate(operation, path, destination, directory).await,
@@ -178,9 +225,15 @@ impl Client {
         input: mpsc::Receiver<Vec<u8>>,
         consumed: Arc<AtomicU64>,
         cancel: &CancellationToken,
+        reference: Option<&Value>,
     ) -> Result<bool> {
         let operation = async {
             match self {
+                Self::Nextcloud(c) => c.upload(path, size, input, consumed, reference).await,
+                Self::OfficialCloud => Err(ResourceUnavailable(
+                    "Official storage authorization is available only in the Pro edition",
+                )
+                .into()),
                 Self::S3(c) => c.upload(path, size, input, consumed, cancel).await,
                 Self::Nfs(c) => c.upload(path, size, input, consumed, cancel).await,
                 Self::Smb(c) => c.upload(path, size, input, consumed).await,
@@ -207,8 +260,8 @@ struct Network {
     cancel: CancellationToken,
 }
 impl Network {
-    async fn list(&self, path: &str) -> Result<Vec<Entry>> {
-        tokio::select! {_=self.cancel.cancelled()=>Err(ResourceUnavailable("network connection closed").into()),result=self.client.list(path)=>result}
+    async fn list(&self, path: &str, reference: Option<&Value>) -> Result<Vec<Entry>> {
+        tokio::select! {_=self.cancel.cancelled()=>Err(ResourceUnavailable("network connection closed").into()),result=self.client.list(path,reference)=>result}
     }
 }
 struct Directory {
@@ -233,6 +286,7 @@ fn capabilities(writable: bool, sync: bool) -> Value {
     json!({"read":true,"write":writable,"delete":writable,"rename":writable,"sync":sync})
 }
 pub async fn handle(
+    store: Option<&Arc<Storage>>,
     method: &str,
     raw: &str,
     mut body: Vec<u8>,
@@ -270,6 +324,15 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = match input.config.protocol.as_str() {
+            "Nextcloud" => Client::Nextcloud(Nextcloud::new(
+                &input.config.host,
+                &input.config.separator,
+                &input.config.extras,
+                store
+                    .context(ResourceUnavailable("storage account service unavailable"))?
+                    .clone(),
+            )?),
+            "GoogleDrive" | "Dropbox" => Client::OfficialCloud,
             "NFS" => Client::Nfs(Nfs::new(&input.config.host, &input.config.extras)?),
             "SMB" => Client::Smb(Smb::new(
                 &input.config.host,
@@ -412,10 +475,7 @@ pub async fn handle(
         ResourceUnavailable("network connection closed")
     );
     if operation == "/capabilities" {
-        return Ok(Reply::json(capabilities(
-            network.client.writable(),
-            !matches!(network.client, Client::Nfs(_)),
-        )));
+        return Ok(Reply::json(network.client.capabilities()));
     }
     if matches!(
         operation,
@@ -444,7 +504,14 @@ pub async fn handle(
             }
             let consumed = Arc::new(AtomicU64::new(0));
             let outcome = client
-                .upload(&input.path, input.size, receiver, consumed.clone(), &stop)
+                .upload(
+                    &input.path,
+                    input.size,
+                    receiver,
+                    consumed.clone(),
+                    &stop,
+                    input.reference.as_ref(),
+                )
                 .await;
             let reply = match outcome {
                 Ok(true)
@@ -488,11 +555,15 @@ pub async fn handle(
     ) {
         let result = tokio::select! {
             _ = network.cancel.cancelled() => return Err(ResourceUnavailable("network connection closed").into()),
-            result = network.client.mutate(operation, &input.path, &input.new_path, input.is_directory) => result?,
+            result = network.client.mutate(operation, &input.path, &input.new_path, input.is_directory, input.reference.as_ref(), input.new_reference.as_ref()) => result?,
         };
         return Ok(Reply::json(result));
     }
     if operation == "/download" {
+        ensure!(
+            network.client.capabilities()["read"] == true,
+            ResourceUnavailable("storage operation is not permitted")
+        );
         let client = network.client.transfer()?;
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
@@ -503,7 +574,13 @@ pub async fn handle(
                 return;
             }
             let result = client
-                .download(&input.path, input.size, &output, &stop)
+                .download(
+                    &input.path,
+                    input.size,
+                    &output,
+                    &stop,
+                    input.reference.as_ref(),
+                )
                 .await;
             if let Err(error) = result {
                 let _ = output.send(Err(error)).await;
@@ -523,19 +600,24 @@ pub async fn handle(
     }
     match operation {
         "/directories" => {
-            let entries = network.list(&input.path).await?;
+            let entries = network.list(&input.path, input.reference.as_ref()).await?;
             let id = session.own(Mutex::new(Directory {
                 entries: entries.into_iter(),
             }))?;
             Ok(Reply::json(json!({"id":id})))
         }
         "/stat" => {
+            if let Client::Nextcloud(c) = &network.client {
+                return Ok(Reply::json(
+                    c.stat(&input.path, input.reference.as_ref()).await?,
+                ));
+            }
             let (parent, name) = input
                 .path
                 .rsplit_once('/')
                 .unwrap_or(("/", input.path.as_str()));
             let entries = network
-                .list(if parent.is_empty() { "/" } else { parent })
+                .list(if parent.is_empty() { "/" } else { parent }, None)
                 .await?;
             let id = input
                 .reference

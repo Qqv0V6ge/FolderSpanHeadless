@@ -63,7 +63,7 @@ def package(target, binary, web, destination):
         executable = "folderspan-headless-rust" + (".exe" if "windows" in target else "")
         shutil.copy2(binary, stage / executable)
         shutil.copytree(web, stage / "web-ui")
-        for file in ("LICENSE", "NOTICE", "README.md", "Cargo.lock", "upstream.lock.json"):
+        for file in ("LICENSE", "NOTICE", "README.md", "README.en.md", "Cargo.lock", "upstream.lock.json"):
             shutil.copy2(ROOT / file, stage / file)
         shutil.copytree(ROOT / "docs", stage / "docs")
         shutil.copytree(ROOT / "compatibility", stage / "compatibility")

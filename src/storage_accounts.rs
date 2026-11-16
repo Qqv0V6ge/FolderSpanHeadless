@@ -265,7 +265,7 @@ impl Storage {
             .map(Credential::metadata)
             .collect()
     }
-    fn metadata(&self, id: &str) -> Result<Credential> {
+    pub(crate) fn metadata(&self, id: &str) -> Result<Credential> {
         account_id(id)?;
         self.state
             .lock()

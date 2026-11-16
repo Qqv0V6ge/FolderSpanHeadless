@@ -13,6 +13,7 @@ async fn raw(s: &Arc<Session>, method: &str, path: &str, body: Vec<u8>) -> anyho
     tokio::time::timeout(
         Duration::from_secs(15),
         networks::handle(
+            None,
             method,
             &format!("/api/web-ui/platform/networks{path}"),
             body,

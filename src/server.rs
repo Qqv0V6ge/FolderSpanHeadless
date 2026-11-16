@@ -174,7 +174,7 @@ impl App {
             let _permit = permit;
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
-                result=crate::networks::handle(method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
+                result=crate::networks::handle(Some(&self.storage),method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
             };
         }
         if path.starts_with("/api/web-ui/platform/storage/") {

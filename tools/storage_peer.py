@@ -7,7 +7,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 @contextlib.contextmanager
-def peer():
+def peer(extra=None):
     state = {"mode": "normal", "starts": 0, "polls": {}, "revokes": 0, "completedRevokes": 0, "users": 0, "forbidden": 0, "failures": []}
     release = threading.Event()
     lock = threading.Lock()
@@ -19,9 +19,10 @@ def peer():
             data = value if isinstance(value, bytes) else json.dumps(value).encode()
             self.send_response(code)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", (headers or {}).get("Content-Type", "application/json"))
             for k, v in (headers or {}).items():
-                self.send_header(k, v)
+                if k.lower() != "content-type":
+                    self.send_header(k, v)
             self.end_headers()
             try:
                 self.wfile.write(data)
@@ -33,10 +34,22 @@ def peer():
             except BaseException as error:
                 state["failures"].append(type(error).__name__ + ": fixture assertion")
                 self.send(500, {"error": "fixture assertion"})
-        do_POST = do_GET = do_DELETE = checked
+        do_POST = do_GET = do_DELETE = do_PUT = do_PROPFIND = do_MKCOL = do_COPY = do_MOVE = checked
         def route(self):
             path = urllib.parse.urlsplit(self.path)
-            data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                data = bytearray()
+                while True:
+                    size = int(self.rfile.readline(128).strip(), 16)
+                    assert size <= 65536 and len(data) + size <= 4 * 1024 * 1024
+                    if not size:
+                        assert self.rfile.read(2) == b"\r\n"
+                        break
+                    data.extend(self.rfile.read(size))
+                    assert self.rfile.read(2) == b"\r\n"
+                data = bytes(data)
+            else:
+                data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             mode = state["mode"]
             if path.path == "/control":
                 query = urllib.parse.parse_qs(path.query)
@@ -114,6 +127,8 @@ def peer():
                     assert urllib.parse.parse_qs(path.query)["path"] == ["/"]
                     return self.send(200, {"user_perm": "rw" if token.endswith("-rw") else "r", "dirent_list": []})
                 return self.send(200, {"repo_id": "libA", "repo_name": "Documents"})
+            if extra is not None and extra(self, path, data, state, base):
+                return
             self.send(404, {})
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True

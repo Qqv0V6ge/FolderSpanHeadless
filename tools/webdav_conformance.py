@@ -86,6 +86,7 @@ def webdav(base, secret, runtime_type):
             assert page["finished"] is True
             assert [e["name"] for e in page["entries"]] == ["中文 &.txt", "child"], page
             file, child = page["entries"]
+            assert all(not entry.get("isSymbolicLinkKnown", False) for entry in page["entries"])
             assert file["path"] == "/中文 &.txt" and file["size"] == len(DATA)
             assert file["createdDate"] == 1577836800000 and file["updatedDate"] == 0
             assert child["path"] == "/child/" and child["size"] == -1 and child["createdDate"] == -1

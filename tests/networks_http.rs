@@ -57,6 +57,7 @@ fn session() -> (tempfile::TempDir, Arc<Session>) {
 }
 async fn call(s: &Arc<Session>, method: &str, path: &str, value: Value) -> anyhow::Result<Reply> {
     networks::handle(
+        None,
         method,
         &format!("/api/web-ui/platform/networks{path}"),
         serde_json::to_vec(&value)?,
