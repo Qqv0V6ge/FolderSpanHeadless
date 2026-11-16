@@ -109,6 +109,20 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         preflight.headers()["access-control-allow-origin"],
         "https://independent-web.example"
     );
+    let cross_origin = client
+        .get(format!("{base}/api/web-ui/bootstrap"))
+        .header("Origin", "https://independent-web.example")
+        .send()
+        .await
+        .unwrap();
+    let exposed = cross_origin.headers()["access-control-expose-headers"]
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(
+        exposed.contains("x-folderspan-device-feedback-timing")
+            && exposed.contains("x-folderspan-host-time")
+    );
     let login: Value = client
         .post(format!("{base}/api/web-ui/login"))
         .json(&json!({"secret":key,"protocolVersion":1}))

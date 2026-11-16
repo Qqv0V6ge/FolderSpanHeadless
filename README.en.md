@@ -6,7 +6,7 @@ An independent Rust host for the pinned FolderSpan Compose Web application. This
 
 Run `./folderspan-headless-rust` after extracting the portable archive (`folderspan-headless-rust.exe` on Windows). Portable packages need neither Cargo nor Java. Build, check and packaging commands below are for the source repository.
 
-Implemented foundations: HTTP/HTTPS and WS/WSS on one port, protocol v1, independent credentials and sessions, bounded resources, local file operations, streaming Zstd, and persistent RSA/TLS identity. Outbound HTTP with explicit capture/pinning, share/MCP/device listeners, UDP, device TLS/framing and direct file/FSAR v2 archive transfers are connected. Only Linux x64 has been exercised. Network/cloud providers, advanced storage, content encryption and full Web/interoperability/platform acceptance remain outstanding.
+Implemented foundations: HTTP/HTTPS and WS/WSS on one port, protocol v1, independent credentials and sessions, bounded resources, local file operations, streaming Zstd, and persistent RSA/TLS identity. Outbound HTTP with explicit capture/pinning, share/MCP/device listeners, UDP, device TLS/framing and direct file/FSAR v2 archive transfers are connected. Only Linux x64 has been exercised. HTTP directory is connected; other network/cloud providers, advanced storage, content encryption and full Web/interoperability/platform acceptance remain outstanding.
 
 ```sh
 cargo build --release --locked

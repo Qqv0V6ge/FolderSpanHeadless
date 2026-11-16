@@ -6,7 +6,7 @@
 
 解压便携包后运行 `./folderspan-headless-rust`（Windows 为 `folderspan-headless-rust.exe`）。便携包无需 Cargo 或 Java；下面的构建、验证和打包命令均用于源码仓库。
 
-已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。另已接通出站 HTTP 及证书固定、分享/MCP/设备监听、UDP、设备 TLS/帧传输、直接文件与 FSAR v2 归档传输。当前实测平台为 Linux x64；网络盘、云盘、存储高级功能、内容加密及完整 Web/跨语言/跨平台验收仍未完成，不可直接替换生产 JVM 宿主。
+已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。另已接通出站 HTTP 及证书固定、分享/MCP/设备监听、UDP、设备 TLS/帧传输、直接文件与 FSAR v2 归档传输。网络盘现已接通 HTTP 目录。当前实测平台为 Linux x64；其余网络协议、云盘、存储高级功能、内容加密及完整 Web/跨语言/跨平台验收仍未完成，不可直接替换生产 JVM 宿主。
 
 ```sh
 cargo build --release --locked

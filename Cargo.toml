@@ -8,6 +8,7 @@ publish = false
 description = "Independent native host for the FolderSpan Web UI v1 protocol"
 
 [dependencies]
+scraper = { version = "0.29", default-features = false }
 prost = "0.14"
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }

@@ -158,6 +158,16 @@ impl App {
                 result=crate::outbound_http::handle(method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
             };
         }
+        if path == "/api/web-ui/platform/networks"
+            || path.starts_with("/api/web-ui/platform/networks/")
+            || path.starts_with("/api/web-ui/platform/networks?")
+        {
+            let _permit = permit;
+            return tokio::select! {
+                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
+                result=crate::networks::handle(method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
+            };
+        }
         if path.starts_with("/api/web-ui/platform/devices/") {
             let _permit = permit;
             return tokio::select! {
@@ -393,7 +403,7 @@ async fn http(
             r.headers_mut().insert("vary", "Origin".parse().unwrap());
             r.headers_mut().insert(
                 "access-control-expose-headers",
-                "Content-Range, Accept-Ranges, Content-Length, X-FolderSpan-End, X-FolderSpan-Size"
+                "Content-Range, Accept-Ranges, Content-Length, X-FolderSpan-End, X-FolderSpan-Size, X-FolderSpan-Device-Feedback-Timing, X-FolderSpan-Host-Time"
                     .parse()
                     .unwrap(),
             );

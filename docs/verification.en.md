@@ -39,3 +39,23 @@ Coverage includes bounded 2 MiB HTTP streams, lengths/headers, redirects disable
 Device tests cover little-endian framing, 64 KiB payloads, 256 streams, exhausted/restored credit, cancelled reservations, control frames, Ping/Pong and reset. Host transfers cover automatic OPEN, pause/resume, terminal-marker commitment, cleanup of new partial targets, retention of existing partial-write evidence, NONE/Zstd FSAR v2, directories/empty/Unicode files, entry approvals, traversal rejection, partial results, late-frame draining and relay. A fixed FSAR byte fixture is checked; Rust round trips do not establish JVM interoperability. Existing partial writes are retained without automatic replay.
 
 Prost handles pinned Protobuf fields without Java/protoc at runtime. The independent repository is non-shallow with no tags or remote; its development version stays 0.1.0, with management v1, FSAR v2 and the identity version unchanged. Network/cloud/content-encryption work and overall acceptance remain incomplete.
+
+
+## Shared platform protocol checks
+
+tools/platform_conformance.py passed against the pinned standard-edition JVM headless and the corrected Rust release. It exercises sixteen reverse approvals with out-of-order correlation, fixed-length response completion, thirty-two cancelled blocking commands/429 recovery, sixty-four session resources, disconnect cleanup of cache/listeners, UDP event overflow, oversized packets and lease expiry after sixty-five seconds without management heartbeats. JVM uses JDK 17 and the frozen source. Both hosts have isolated home/preferences/data. Rust exited with code zero and removed temporary state.
+
+The shared HTTP/WSS baseline also passed on both hosts. All 3096 original upstream files were rehashed and remain unchanged. A regression fixes early release of a fixed-length response handle before the browser's final POST. The full Rust suite now passes 43 tests, with the JDK lock test run separately.
+
+These checks do not establish network/cloud/content-encryption or cross-platform acceptance, which remain outstanding.
+
+
+## HTTP directory stage
+
+The pinned parsing vector and three network integration tests pass; the full Rust suite now has 47 passing tests and strict Clippy passes. Coverage includes root/name encoding, safe immediate children, 128-entry pages, metadata, read-only enforcement, session isolation, bounded 2 MiB downloads, independent transfer lifetime, allowed redirects, cross-origin/root/cycle rejection, length changes, non-HTML responses and release cancellation.
+
+The shared suite also exercised real HTTP directory peers against both the pinned standard JVM and the Rust release. Both passed 413 status/body checks, forbidden GET bodies and chunked-upload rejection. Header-rejected requests deliberately do not continue sending a large body. Cross-origin feedback-header exposure is covered by HTTP integration.
+
+An isolated agent-browser session exercised the fixed JS login/onboarding, host directory listing, Unicode file creation and rename, with disk verification; [screenshot](screenshot-files.png). Delete and complete share/MCP/device/network/authorization/Wasm browser flows remain outstanding, so task 4.3 stays open. The browser, both test runtimes and private temporary state were cleaned up; the sealed Web artifact was not changed.
+
+The aggregate network task remains open: only HTTP directory is connected; other protocols and full NFS v3/v4 parity remain required.

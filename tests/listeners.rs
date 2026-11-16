@@ -234,7 +234,7 @@ async fn mcp_is_loopback_only_and_rejects_excess_or_get_body_before_approval() {
             .send()
             .await
             .unwrap();
-        assert_eq!(r.status(), 400);
+        assert_eq!(r.status(), 413);
     }
     assert!(h.session.receiver.lock().await.try_recv().is_err());
     if let Some(ip) = if_addrs::get_if_addrs().unwrap().into_iter().find_map(|i| {
@@ -339,7 +339,7 @@ async fn device_alpn_fingerprint_channels_approval_and_signatures() {
             .await
             .unwrap()
             .status(),
-        400
+        413
     );
     let request = tokio::spawn(async move {
         c.post(format!("https://127.0.0.1:{approval}/approve"))
@@ -1202,4 +1202,43 @@ async fn fsar_relay_validates_prelude_and_forwards_bounded_zstd_stream() {
         .unwrap();
     assert_eq!(h.complete(&receiver).await["error"], "");
     assert_eq!(std::fs::read(destination.join("data")).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn fixed_length_responses_keep_handle_until_browser_finish() {
+    let h = Host::new();
+    let p = port(false).await;
+    h.open("link-share", p, true).await;
+    for bytes in [b"abc".as_slice(), b"".as_slice()] {
+        let c = client();
+        let peer = tokio::spawn(async move {
+            let response = c
+                .get(format!("http://127.0.0.1:{p}/fixed"))
+                .send()
+                .await
+                .unwrap();
+            response.bytes().await.unwrap()
+        });
+        let (event, id, _) = h.request().await;
+        h.reply(
+            event,
+            json!({"status":200,"headers":[],"contentLength":bytes.len()}),
+        );
+        if !bytes.is_empty() {
+            h.call("PUT", &format!("/body?handle={id}"), bytes.to_vec())
+                .await
+                .unwrap();
+        }
+        assert_eq!(peer.await.unwrap().as_ref(), bytes);
+        let done = h
+            .call("POST", &format!("/body?handle={id}"), vec![])
+            .await
+            .unwrap();
+        assert_eq!(done.body, b"true");
+        assert!(
+            h.call("GET", &format!("/requests?handle={id}"), vec![])
+                .await
+                .is_err()
+        );
+    }
 }

@@ -6,13 +6,14 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | --- | --- | --- |
 | Independent Cargo/OpenSpec and pinned source/Pro baseline | Implemented | upstream.lock.json; Pro source excluded |
 | HTTP/HTTPS, WS/WSS, CLI, origin/authentication checks | Implemented foundations | Linux HTTP/WS integration and HTTP/WSS conformance probes |
-| Binary v1 defaults and bounds | Implemented | Unit tests; full shared JVM/Rust suite not executed |
-| Sessions, resource ownership, callbacks, cancellation, expiry | Implemented foundations | Unit tests, capacity and disconnect checks; concurrent approval/cancellation acceptance outstanding |
+| Binary v1 defaults and bounds | Implemented | Unit tests; shared HTTP/WSS/platform checks passed on pinned JVM and Rust; business-format interoperability remains separate |
+| Sessions, resource ownership, callbacks, cancellation, expiry | Implemented foundations | Unit tests, capacity and disconnect checks; shared concurrent approvals, cancellation/capacity recovery, resource slots, event overflow, disconnect cleanup and lease expiry passed |
 | Local files, metadata, pagination, range I/O, conflicts, path protection | Implemented on Linux | Unicode, symlink, private-ancestor, non-UTF-8 listing and sparse >4 GiB tests; other platforms outstanding |
 | NONE/Zstd streaming | Implemented | Round trip, truncation and trailing data checks; JVM archive interchange outstanding |
 | Persistent RSA/TLS identity | Implemented foundations | Identity/signature tests; device protocol not connected |
 | JVM/Rust instance exclusion | Linux verified | Bidirectional FileChannel/native lock test and clean shutdown |
-| FTP/FTPS, SFTP, SMB, WebDAV, S3, HTTP directory | Not implemented | Full protocol behavior, permissions and cancellation |
+| HTTP directory | Implemented; Linux and pinned JVM shared checks passed | Origin/root boundaries, HTML/Unicode, 128-entry pages, read-only enforcement, bounded downloads/cancellation and credential-safe redirects |
+| FTP/FTPS, SFTP, SMB, WebDAV, S3 | Not implemented | Full protocol behavior, permissions and cancellation |
 | NFS v3 and v4.0 | Not implemented | Existing RPC/XDR behavior must be ported; v3-only support is insufficient |
 | Cloud accounts and official authorization | Not implemented | Preserve Pro distribution boundary and complete authorization flows |
 | Resume, versions and native sharing | Not implemented | Include uncertain-write evidence and prohibit automatic replay |
