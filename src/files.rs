@@ -655,7 +655,19 @@ fn rename_no_replace(src: &Dir, name: &Path, dst: &Dir, new: &Path) -> Result<()
         use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
         use windows_sys::Win32::Storage::FileSystem::{
             DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
-            FILE_RENAME_INFO, FileRenameInfo, SYNCHRONIZE, SetFileInformationByHandle,
+            SYNCHRONIZE,
+        };
+        use windows_sys::{
+            Wdk::Storage::FileSystem::{
+                FILE_RENAME_INFORMATION, FileRenameInformation, NtSetInformationFile,
+            },
+            Win32::{
+                Foundation::{RtlNtStatusToDosError, STATUS_PENDING, WAIT_OBJECT_0},
+                System::{
+                    IO::IO_STATUS_BLOCK,
+                    Threading::{INFINITE, WaitForSingleObject},
+                },
+            },
         };
         let mut options = OpenOptions::new();
         options
@@ -674,14 +686,16 @@ fn rename_no_replace(src: &Dir, name: &Path, dst: &Dir, new: &Path) -> Result<()
             .len()
             .checked_mul(2)
             .context("rename name exceeds limit")?;
-        let bytes = std::mem::size_of::<FILE_RENAME_INFO>()
+        let bytes = std::mem::size_of::<FILE_RENAME_INFORMATION>()
             .checked_add(name_bytes)
             .context("rename buffer exceeds limit")?;
         let length = u32::try_from(bytes)?;
         // u64 storage preserves native structure alignment on both x64 and arm64.
         let mut storage = vec![0u64; bytes.div_ceil(8)];
-        let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-        let result = unsafe {
+        let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+        let mut completion: Box<IO_STATUS_BLOCK> = Box::new(unsafe { std::mem::zeroed() });
+        // NtSetInformationFile honors the destination directory handle on Windows 10 too.
+        let status = unsafe {
             (*info).Anonymous.ReplaceIfExists = 0;
             (*info).RootDirectory = dst.as_raw_handle().cast();
             (*info).FileNameLength = u32::try_from(name_bytes)?;
@@ -690,19 +704,39 @@ fn rename_no_replace(src: &Dir, name: &Path, dst: &Dir, new: &Path) -> Result<()
                 storage
                     .as_mut_ptr()
                     .cast::<u8>()
-                    .add(std::mem::offset_of!(FILE_RENAME_INFO, FileName))
+                    .add(std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName))
                     .cast::<u16>(),
                 target.len(),
             );
-            SetFileInformationByHandle(
+            NtSetInformationFile(
                 file.as_raw_handle().cast(),
-                FileRenameInfo,
+                &mut *completion,
                 info.cast(),
                 length,
+                FileRenameInformation,
             )
         };
-        if result == 0 {
-            return Err(std::io::Error::last_os_error().into());
+        let status = if status == STATUS_PENDING {
+            if unsafe { WaitForSingleObject(file.as_raw_handle().cast(), INFINITE) }
+                != WAIT_OBJECT_0
+            {
+                // Keep pending kernel I/O buffers alive if completion cannot be observed.
+                Box::leak(completion);
+                std::mem::forget(storage);
+                return Err(crate::reply::ResourceUnavailable(
+                    "rename completion could not be confirmed",
+                )
+                .into());
+            }
+            unsafe { completion.Anonymous.Status }
+        } else {
+            status
+        };
+        if status < 0 {
+            return Err(std::io::Error::from_raw_os_error(
+                unsafe { RtlNtStatusToDosError(status) } as i32,
+            )
+            .into());
         }
         Ok(())
     }
