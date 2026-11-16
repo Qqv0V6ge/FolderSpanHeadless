@@ -2,15 +2,13 @@ use super::*;
 use crate::networks::advanced::{
     Availability as A, Capabilities, Path, Share, ShareKind, ShareRequest, Version,
 };
+use crate::networks::advanced::{ShareCompensation, probe};
 use crate::storage_accounts::{now, read_json, string};
 use crate::storage_http::read_file;
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
-use std::{
-    collections::{BTreeMap, HashSet},
-    time::Duration,
-};
+use std::collections::{BTreeMap, HashSet};
 use tokio_util::sync::CancellationToken;
 
 fn number(v: &Value, key: &str) -> Option<i64> {
@@ -26,14 +24,6 @@ fn optional(v: &Value, key: &str) -> Option<String> {
 }
 fn numeric(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
-}
-fn probe(error: anyhow::Error) -> Result<A> {
-    match error.downcast_ref::<HttpStatus>().map(|v| v.0) {
-        Some(401) => Ok(A::AuthorizationRequired),
-        Some(403) => Ok(A::PermissionDenied),
-        Some(404 | 405 | 501) => Ok(A::Unsupported),
-        _ => Err(error),
-    }
 }
 impl Nextcloud {
     fn binding(&self) -> Result<String> {
@@ -174,8 +164,8 @@ impl Nextcloud {
         let versions = if m.directory {
             A::Unsupported
         } else {
-            match self
-                .advanced_request(
+            probe(
+                self.advanced_request(
                     &a,
                     Method::from_bytes(b"PROPFIND")?,
                     self.versions_url(&a, &m.id, None)?,
@@ -183,24 +173,18 @@ impl Nextcloud {
                     None,
                     None,
                 )
-                .await
-            {
-                Ok(_) => A::Available,
-                Err(e) => probe(e)?,
-            }
+                .await,
+            )?
         };
-        let shares = match self
-            .ocs(
+        let shares = probe(
+            self.ocs(
                 &a,
                 Method::GET,
                 self.shares_url(&a, None, Some(&path.path))?,
                 None,
             )
-            .await
-        {
-            Ok(_) => A::Available,
-            Err(e) => probe(e)?,
-        };
+            .await,
+        )?;
         let share = if self.writable() && m.permissions.contains('R') {
             shares
         } else {
@@ -548,11 +532,19 @@ impl Nextcloud {
             .context(ResourceUnavailable(
                 "Invalid Nextcloud advanced storage response",
             ))?;
-        let mut guard = NewShare {
-            client: self.clone(),
-            account: a.clone(),
-            id: Some(id),
-        };
+        let client = self.clone();
+        let account = a.clone();
+        let guard = ShareCompensation::new(self.store.clone(), async move {
+            client
+                .ocs(
+                    &account,
+                    Method::DELETE,
+                    client.shares_url(&account, Some(&id), None)?,
+                    None,
+                )
+                .await?;
+            Ok(())
+        });
         let outcome = async {
             let result = self
                 .parse_share(&a, &path.selected(&m.id), &created, &mut zone)
@@ -575,16 +567,11 @@ impl Nextcloud {
         .await;
         match outcome {
             Ok(result) => {
-                guard.id.take();
+                guard.commit();
                 Ok(result)
             }
             Err(error) => {
-                if let Some(done) = guard.cleanup() {
-                    ensure!(
-                        done.await.unwrap_or(false),
-                        ResourceUnavailable("Invalid Nextcloud advanced storage response")
-                    );
-                }
+                guard.rollback().await?;
                 Err(error)
             }
         }
@@ -626,40 +613,6 @@ impl Nextcloud {
         )
         .await?;
         Ok(())
-    }
-}
-struct NewShare {
-    client: Nextcloud,
-    account: Credential,
-    id: Option<String>,
-}
-impl NewShare {
-    fn cleanup(&mut self) -> Option<tokio::sync::oneshot::Receiver<bool>> {
-        let id = self.id.take()?;
-        let client = self.client.clone();
-        let account = self.account.clone();
-        let (done, receiver) = tokio::sync::oneshot::channel();
-        self.client.store.track_cleanup(tokio::spawn(async move {
-            let result = tokio::time::timeout(Duration::from_secs(5), async {
-                client
-                    .ocs(
-                        &account,
-                        Method::DELETE,
-                        client.shares_url(&account, Some(&id), None)?,
-                        None,
-                    )
-                    .await?;
-                Ok::<_, anyhow::Error>(())
-            })
-            .await;
-            let _ = done.send(matches!(result, Ok(Ok(()))));
-        }));
-        Some(receiver)
-    }
-}
-impl Drop for NewShare {
-    fn drop(&mut self) {
-        self.cleanup();
     }
 }
 fn local_millis(local: NaiveDateTime, zone: Tz) -> Result<i64> {
@@ -728,6 +681,7 @@ mod cancellation_tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+    use std::time::Duration;
     use tokio::sync::Notify;
     #[derive(Clone)]
     struct Peer {

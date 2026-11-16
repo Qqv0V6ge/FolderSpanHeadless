@@ -12,7 +12,7 @@ from storage_peer import peer as accounts_peer, LIB_A
 DATA = bytes(range(256)) * 8192 + b"tail"
 
 @contextlib.contextmanager
-def peer():
+def peer(extra=None):
     tree = {"/": None, "/selected": None, "/selected/empty": None, "/selected/paged": None,
             "/selected/中文 file ": DATA, "/selected/.hidden": b"x"}
     tree.update({f"/selected/paged/item{i:03}": b"" for i in range(300)})
@@ -26,10 +26,10 @@ def peer():
         handler.send_header("Content-Length", str(len(data)))
         for k, v in (headers or {}).items():
             handler.send_header(k, v)
-        handler.end_headers()
         try:
+            handler.end_headers()
             handler.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             pass
     def transfer(path, operation="download"):
         mode = outer["state"]["mode"]
@@ -64,6 +64,8 @@ def peer():
                     return send(self, 404)
                 counts["reads"] += 1
                 send(self, 200, tree[path], {"Content-Type": "application/octet-stream"})
+            except ConnectionError:
+                self.close_connection = True
             except BaseException as error:
                 counts["failures"].append(type(error).__name__ + ": file request: " + str(error))
                 send(self, 500)
@@ -107,6 +109,8 @@ def peer():
                 if mode == "upload-failed":
                     return send(self, 500)
                 send(self, 200, [{"name": "wrong" if mode == "wrong-metadata" else name, "size": len(data)}])
+            except ConnectionError:
+                self.close_connection = True
             except BaseException as error:
                 counts["failures"].append(type(error).__name__ + ": multipart request")
                 send(self, 500)
@@ -117,6 +121,8 @@ def peer():
     thread.start()
     def api(handler, parsed, body, state, base):
         query = urllib.parse.parse_qs(parsed.query)
+        if extra is not None and extra(handler,parsed,body,state,base,tree,counts,transfer):
+            return True
         if parsed.path == "/control/tree":
             return handler.send(200, {"names": list(tree), **counts}) or True
         repo_token = parsed.path.startswith("/repo/")

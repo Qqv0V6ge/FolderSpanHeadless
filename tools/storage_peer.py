@@ -31,6 +31,11 @@ def peer(extra=None):
                 self.wfile.write(data)
             except ConnectionError:
                 pass
+        def handle(self):
+            try:
+                super().handle()
+            except ConnectionError:
+                self.close_connection = True
         def checked(self):
             try:
                 self.route()

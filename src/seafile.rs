@@ -1,3 +1,4 @@
+mod advanced;
 use crate::{
     http_directory::client,
     networks::{DownloadPart, Entry, safe_segment},
@@ -24,6 +25,7 @@ use url::Url;
 #[serde(default, rename_all = "camelCase")]
 struct Options {
     account_id: String,
+    connection_id: String,
     root_id: String,
     library_id: String,
     read_only: bool,
@@ -149,19 +151,25 @@ impl Seafile {
         url: Url,
         form: Option<&[(&str, String)]>,
     ) -> Result<Value> {
+        let mut request = self.authorized(method, url)?;
+        if let Some(form) = form {
+            request = request.form(form);
+        }
+        self.execute(request).await
+    }
+    fn authorized(&self, method: Method, url: Url) -> Result<reqwest::RequestBuilder> {
         let account = self.store.credential(
             "Seafile",
             &self.server,
             &self.options.account_id,
             &self.options.library_id,
         )?;
-        let mut request = self
+        Ok(self
             .client
             .request(method, url)
-            .bearer_auth(&account.access_token);
-        if let Some(form) = form {
-            request = request.form(form);
-        }
+            .bearer_auth(&account.access_token))
+    }
+    async fn execute(&self, request: reqwest::RequestBuilder) -> Result<Value> {
         let body = text(success(request.send().await.map_err(|_| PlatformFailure)?)?).await?;
         if body.trim().is_empty() {
             Ok(Value::Null)

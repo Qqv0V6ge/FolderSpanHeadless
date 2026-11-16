@@ -446,6 +446,8 @@ def run(base, secret):
     nextcloud_advanced(base, secret, Runtime)
     from seafile_conformance import seafile
     seafile(base, secret, Runtime)
+    from seafile_advanced_conformance import seafile_advanced
+    seafile_advanced(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)

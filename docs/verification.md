@@ -224,3 +224,18 @@ tools/advanced_conformance.py 在固定普通版 JVM 与 Rust release 均通过�
 91 项 Rust 默认测试、格式、严格 Clippy 和 release 构建通过；Nextcloud 基础文件、账号授权、Seafile 基础文件和 WebDAV 三认证的两端共用回归通过。许可证按 Cargo.lock 更新为 372 包。聚合任务 3.6 保持未完成，Seafile 高级功能、Pro 续传及文件内容加密继续推进。
 
 跨平台基线 e4c6a8b 已通过 macOS arm64（Mac.lan，/Users/webb/IdeaProjects/FolderSpanHeadlessRust）与 Windows x64（DESKTOP-2VFG8ON，C:\\Users\\Win10\\IdeaProjects\\FolderSpanProjects\\FolderSpanHeadlessRust）全部测试目标编译，实际命令 cargo test --locked --offline --all-targets --no-run，Rust 1.88.0。依赖来自 Cargo 校验的独立 vendor 输入；没有同步 Pro/凭据/原工作区缓存。Mac 行为初测发现 APFS 拒绝非法 UTF-8 夹具；Windows 初测发现取消连接触发 ConnectionAbortedError 被夹具误记断言。相应夹具已修正，复验仍待完成；不宣称跨平台行为已通过。Windows 句柄重命名适配仍待实现，另外三个架构目标、完整 JS/Wasm 与性能未验收。
+
+
+## Seafile 历史版本、原生分享及跨平台阶段
+
+Linux 主开发机同一目录；固定上游/Pro/Web 未改动，没有新增依赖。账号令牌的高级能力按实际资料库权限和端点探测返回；资料库令牌保留空高级能力。历史游标限 32 Ki UTF-16 单元，绑定逻辑文件和历史根，提交与历史文件 ID 均须为 40 位十六进制。每页最多 50 项；读取/恢复遍历选中文件历史核对修订、文件 ID、路径和可用大小，不接受伪造的历史引用。重命名前修订可读取，原生恢复按固定源拒绝；恢复须明确确认、确认提交仍在，再执行一次 revert 并核对结果。
+
+链接限只读下载；邀请只用于目录，并拒绝重复收件人及邀请到期时间。回传权限、文件/资料库、收件人和截止均校验。只在确认新链接令牌或指定新邀请后启动补偿，不对未知身份盲删。Nextcloud/Seafile 共用有界补偿守卫及能力探测映射；请求取消/校验失败的已知授予回收被跟踪，正常退出等待。回收失败保留不确定结果并返回 409，不能保证服务端不可用或进程被强制结束时撤销成功。
+
+tools/seafile_advanced_conformance.py 已在固定 JVM 和 Rust release 两端通过：权限/401/403/404/405/501、资料库令牌边界、两页跨重命名历史、无效/伪造/越根引用、重复/超限、无确认/只读/跨连接恢复拒绝、不确定恢复仅写一次、链接角色/截止/分页、邀请/重复收件人、补偿及回收失败、未知新身份不误删。对端为独立 Python 标准库模型及单独无凭据文件服务；不代表真实 Seafile 服务验收。93 项默认 Rust 测试、严格 Clippy、格式和 release 构建通过；两端 Nextcloud 高级、Seafile 基础及 Nextcloud/授权/WebDAV 回归通过。探针已接入平台套件。聚合 3.6 仍等待 Pro 续传等剩余契约，不勾选。
+
+跨平台执行记录：9d38108 在 Mac.lan 的 /Users/webb/IdeaProjects/FolderSpanHeadlessRust 上，Rust 1.88.0，cargo test --offline --locked --all-targets -- --test-threads=1 为 arm64 91 项；增加 --target x86_64-apple-darwin 通过 Rosetta 也为 91 项。两架构 cargo build --release --offline --locked --target 对应目标均通过。共享临时夹具现在先规范化 /var 的系统别名，不放宽生产 nofollow 边界；APFS 拒绝非法 UTF-8 夹具时验证未产生条目。
+
+Windows efd6bae 在 DESKTOP-2VFG8ON 原 Rust 目录，Rust 1.88/MSVC，cargo test --offline --locked --all-targets -- --test-threads=1 共 90 项，严格 Clippy 通过；x64 release 使用 -C target-feature=+crt-static 已通过。普通 Win32 重命名入口在 Windows 10 对目标目录句柄返回 87，现使用 NtSetInformationFile/FileRenameInformation，保持原子不覆盖及相对目录句柄；有文件/目录/跨目录/冲突、私有祖先、junction 回归。待完成的内核 I/O 保留缓冲区并等待确认，不重放未知结果。Windows arm64 已装标准库和 MSVC ARM64，ring 构建还需 Clang，正在补装；用户于 2026-11-17 明确跳过该目标实机行为验收，交叉编译和包仍继续。
+
+Linux arm64 9d38108 在主开发机 rootless Podman 中用 Rust 1.88/GCC 交叉编译、QEMU 11.1.3 用户态运行，默认 92 项及 release 通过。工具镜像 05c51c0b125691ef1f734b3bcaf7166c7df0dcd446b2fdda5f72c1f53641e419，CPU 4/内存 8 GiB 上限，仅回环网络及任务快照/vendor/产物挂载。QEMU 的 -L sysroot 会把打开的 / 指向工具 sysroot，破坏目录句柄相对路径；改用容器内 ARM64 loader 链接与 guest LD_LIBRARY_PATH 后完整通过，没有跳过失败的文件测试。这是仿真行为证据，不宣称 ARM64 真机实测。上述跨平台快照早于本阶段 Seafile 高级变更，最终矩阵还需按最终源码复验。

@@ -6,7 +6,7 @@
 
 解压便携包后运行 `./folderspan-headless-rust`（Windows 为 `folderspan-headless-rust.exe`）。便携包无需 Cargo 或 Java；下面的构建、验证和打包命令均用于源码仓库。
 
-已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。另已接通出站 HTTP 及证书固定、分享/MCP/设备监听、UDP、设备 TLS/帧传输、直接文件与 FSAR v2 归档传输。网络盘现已接通 HTTP 目录、WebDAV（Basic/Digest/Token）及 FTP/FTPS（主动/被动、路径编码和有界读写）、SFTP v3（密钥审批、known_hosts、私钥认证与路径检查）、S3（SigV4、目录标记、流式/分片上传和服务器复制）、SMB 2/3（签名、服务器复制和逐级重解析点检查）及 NFS v3/v4.0（原生 RPC/XDR、续租与稳定写入校验）。另已接通 Nextcloud 登录轮询与 Seafile 账号/资料库令牌授权，凭据以 AES-256-GCM 保存在宿主私有目录，普通版保留官方授权的 Pro 限制；Nextcloud 另已接通带文件 ID 校验的基础文件操作、历史版本与原生分享，Seafile 已接通账号/资料库令牌下的基础文件操作。Linux x64 已通过本阶段验收；macOS arm64 和 Windows x64 已完成 e4c6a8b 的测试目标编译，行为测试修正与复验进行中；其余网络协议、云盘、存储高级功能、内容加密及完整 Web/跨语言/跨平台验收仍未完成，不可直接替换生产 JVM 宿主。
+已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。另已接通出站 HTTP 及证书固定、分享/MCP/设备监听、UDP、设备 TLS/帧传输、直接文件与 FSAR v2 归档传输。网络盘现已接通 HTTP 目录、WebDAV（Basic/Digest/Token）及 FTP/FTPS（主动/被动、路径编码和有界读写）、SFTP v3（密钥审批、known_hosts、私钥认证与路径检查）、S3（SigV4、目录标记、流式/分片上传和服务器复制）、SMB 2/3（签名、服务器复制和逐级重解析点检查）及 NFS v3/v4.0（原生 RPC/XDR、续租与稳定写入校验）。另已接通 Nextcloud 登录轮询与 Seafile 账号/资料库令牌授权，凭据以 AES-256-GCM 保存在宿主私有目录，普通版保留官方授权的 Pro 限制；Nextcloud 另已接通带文件 ID 校验的基础文件操作、历史版本与原生分享，Seafile 已接通账号/资料库令牌下的基础文件操作，以及账号令牌下的历史版本和原生分享。Linux x64 已通过本阶段验收；基线 9d38108 的 Linux arm64（QEMU）通过 92 项默认测试，macOS arm64/x64（Rosetta）各通过 91 项；Windows x64 在 efd6bae 通过 90 项，Windows arm64 实机验收已按用户要求跳过，构建与打包继续；其余网络协议、云盘、存储高级功能、内容加密及完整 Web/跨语言/跨平台验收仍未完成，不可直接替换生产 JVM 宿主。
 
 ```sh
 cargo build --release --locked

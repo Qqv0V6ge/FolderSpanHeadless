@@ -1,4 +1,4 @@
-use super::{Client, Download, Network, validate_reference};
+use super::{Client, Download, Entry, Network, validate_reference};
 use crate::{
     networks::DownloadPart,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
@@ -193,6 +193,7 @@ impl Client {
     async fn advanced_capabilities(&self, path: &Path) -> Result<Capabilities> {
         match self {
             Self::Nextcloud(c) => c.advanced_capabilities(path).await,
+            Self::Seafile(c) => c.advanced_capabilities(path).await,
             _ => Ok(Capabilities::default()),
         }
     }
@@ -203,6 +204,48 @@ impl Client {
     ) -> Result<()> {
         match self {
             Self::Nextcloud(c) => c.read_version(version, output).await,
+            Self::Seafile(c) => c.read_version(version, output).await,
+            _ => Err(PlatformFailure.into()),
+        }
+    }
+    async fn versions(&self, path: &Path, cursor: Option<&str>) -> Result<Value> {
+        match self {
+            Self::Nextcloud(c) => c.versions(path, cursor).await,
+            Self::Seafile(c) => c.versions(path, cursor).await,
+            _ => Err(PlatformFailure.into()),
+        }
+    }
+    async fn restore_version(&self, v: &Version, confirmed: bool) -> Result<Entry> {
+        match self {
+            Self::Nextcloud(c) => c.restore_version(v, confirmed).await,
+            Self::Seafile(c) => c.restore_version(v, confirmed).await,
+            _ => Err(PlatformFailure.into()),
+        }
+    }
+    async fn shares(&self, path: &Path, cursor: Option<&str>) -> Result<Value> {
+        match self {
+            Self::Nextcloud(c) => c.shares(path, cursor).await,
+            Self::Seafile(c) => c.shares(path, cursor).await,
+            _ => Err(PlatformFailure.into()),
+        }
+    }
+    async fn create_share(
+        &self,
+        path: &Path,
+        r: &ShareRequest,
+        confirmed: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Share> {
+        match self {
+            Self::Nextcloud(c) => c.create_share(path, r, confirmed, cancel).await,
+            Self::Seafile(c) => c.create_share(path, r, confirmed, cancel).await,
+            _ => Err(PlatformFailure.into()),
+        }
+    }
+    async fn revoke_share(&self, share: &Share) -> Result<()> {
+        match self {
+            Self::Nextcloud(c) => c.revoke_share(share).await,
+            Self::Seafile(c) => c.revoke_share(share).await,
             _ => Err(PlatformFailure.into()),
         }
     }
@@ -311,19 +354,24 @@ pub(super) async fn handle(
                 client.advanced_capabilities(&input.path).await?,
             ));
         }
-        if let Client::Nextcloud(c) = client {
-            return Ok(match operation {
-                "versions" => Reply::json(c.versions(&input.path, input.cursor.as_deref()).await?),
-                "version-restore" => Reply::json(
-                    c.restore_version(
+        Ok(match operation {
+            "versions" => Reply::json(
+                client
+                    .versions(&input.path, input.cursor.as_deref())
+                    .await?,
+            ),
+            "version-restore" => Reply::json(
+                client
+                    .restore_version(
                         input.version.as_ref().context("storage version required")?,
                         input.confirmed,
                     )
                     .await?,
-                ),
-                "shares" => Reply::json(c.shares(&input.path, input.cursor.as_deref()).await?),
-                "share-create" => Reply::json(
-                    c.create_share(
+            ),
+            "shares" => Reply::json(client.shares(&input.path, input.cursor.as_deref()).await?),
+            "share-create" => Reply::json(
+                client
+                    .create_share(
                         &input.path,
                         input
                             .share_request
@@ -333,28 +381,19 @@ pub(super) async fn handle(
                         &network.cancel,
                     )
                     .await?,
-                ),
-                "share-revoke" => {
-                    c.revoke_share(input.share.as_ref().context("storage share required")?)
-                        .await?;
-                    Reply::json(json!({}))
-                }
-                "upload-start" => {
-                    let _ = input.size;
-                    return Err(PlatformFailure.into());
-                }
-                _ => Reply::error(404, "not_found", "unknown advanced storage operation"),
-            });
-        }
-        match operation {
-            "versions" | "version-restore" | "shares" | "share-create" | "share-revoke"
-            | "upload-start" => Err(PlatformFailure.into()),
-            _ => Ok(Reply::error(
-                404,
-                "not_found",
-                "unknown advanced storage operation",
-            )),
-        }
+            ),
+            "share-revoke" => {
+                client
+                    .revoke_share(input.share.as_ref().context("storage share required")?)
+                    .await?;
+                Reply::json(json!({}))
+            }
+            "upload-start" => {
+                let _ = input.size;
+                return Err(PlatformFailure.into());
+            }
+            _ => Reply::error(404, "not_found", "unknown advanced storage operation"),
+        })
     };
     tokio::select! {
         _=network.cancel.cancelled()=>Err(ResourceUnavailable("network connection closed").into()),
@@ -445,4 +484,59 @@ fn validate_upload_reference(v: &Value) -> Result<()> {
         validate_reference(endpoint.get("storageReference").filter(|v| !v.is_null()))?;
     }
     Ok(())
+}
+
+pub(crate) fn probe<T>(result: Result<T>) -> Result<Availability> {
+    match result {
+        Ok(_) => Ok(Availability::Available),
+        Err(error) => match error
+            .downcast_ref::<crate::storage_http::HttpStatus>()
+            .map(|s| s.0)
+        {
+            Some(401) => Ok(Availability::AuthorizationRequired),
+            Some(403) => Ok(Availability::PermissionDenied),
+            Some(404 | 405 | 501) => Ok(Availability::Unsupported),
+            _ => Err(error),
+        },
+    }
+}
+pub(crate) struct ShareCompensation {
+    store: Arc<Storage>,
+    revoke: Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>,
+}
+impl ShareCompensation {
+    pub fn new(
+        store: Arc<Storage>,
+        revoke: impl std::future::Future<Output = Result<()>> + Send + 'static,
+    ) -> Self {
+        Self {
+            store,
+            revoke: Some(Box::pin(revoke)),
+        }
+    }
+    pub fn commit(mut self) {
+        self.revoke = None;
+    }
+    pub async fn rollback(mut self) -> Result<()> {
+        let done = self.cleanup().context(PlatformFailure)?;
+        ensure!(
+            done.await.unwrap_or(false),
+            ResourceUnavailable("Share revocation could not be confirmed; refresh sharing state")
+        );
+        Ok(())
+    }
+    fn cleanup(&mut self) -> Option<tokio::sync::oneshot::Receiver<bool>> {
+        let revoke = self.revoke.take()?;
+        let (done, receiver) = tokio::sync::oneshot::channel();
+        self.store.track_cleanup(tokio::spawn(async move {
+            let result = tokio::time::timeout(std::time::Duration::from_secs(5), revoke).await;
+            let _ = done.send(matches!(result, Ok(Ok(()))));
+        }));
+        Some(receiver)
+    }
+}
+impl Drop for ShareCompensation {
+    fn drop(&mut self) {
+        self.cleanup();
+    }
 }
