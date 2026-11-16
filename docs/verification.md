@@ -144,3 +144,25 @@ cargo test --test networks_smb --locked -- --ignored --nocapture
 # FOLDERSPAN_SMB_TEST_PROTOCOL 可选 SMB2_02/SMB2_10/SMB3_00/SMB3_02/SMB3_11；
 # FOLDERSPAN_SMB_TEST_ENCRYPT=1 验证强制加密共享的失败行为。
 ```
+
+
+## NFS v3/v4.0 阶段
+
+仍在 Linux 主开发机 fedora、/home/webb/FolderSpanProjects/FolderSpanHeadlessRust 实施。按固定源码移植 TCP ONC RPC、严格 XDR、AUTH_SYS、NFSv3 MOUNT/GETPORT 及 NFSv4.0 COMPOUND/客户端身份/OPEN/确认/委派归还/续租/CLOSE；没有新增 Cargo 依赖，也不依赖系统挂载或外部 NFS 程序。每个操作/传输独立连接。RPC 校验事务 ID、认证/接受状态，最多 128 个片段/8 MiB；取消或不完整响应直接关闭连接，禁止自动重连或重放。端口映射的真实 TCP 单元对端核验 100005/v3/TCP 查询，以及零/越界端口拒绝；真实 Ganesha 对照显式指定 mountPort，未占用主机 111 端口。
+
+保留版本默认 4、exportPath=/、uid/gid=0、最多 16 组的配置与原路径语义。名称不裁剪合法尾部空白，逐级拒绝符号链接和非目录父节点；NFS 状态错误按固定 JVM 返回 500，路径/类型/冲突返回 409。目录返回创建日期 0、真实修改日期、大小与符号链接标记，并按 128 项分批。保留 sync=false；源未实现的 copy 和 delete-empty-directory 返回 500，目录 delete 仅执行 RMDIR，不冒充递归删除。
+
+传输以 64 KiB 为限，上传要求已知长度，短写只继续未确认的后缀，浏览器结束时才检查总量。请求 FILE_SYNC；若服务端报告不稳定写入，记录 verifier，结束时 COMMIT 并核对，变化时返回失败而不重新上传。NFSv4 每 15 秒续租，结束或取消后给 CLOSE 最多 5 秒清理机会；OPEN 确认丢失时无法获得状态句柄，不伪称完成远端清理。
+
+真实对端是 rootless Podman 中的 Ganesha 6.5-5 / FSAL_MEM，镜像 cbf3e9222276d08c40179fd795c3e0e836fdd38462f4b8552613240aac9209ac。私有临时导出、loopback 随机端口、AUTH_SYS 测试身份，结束清理容器和状态。服务端测试数据由独立 Python RPC 客户端写入并读回；本次单文件实测为 1 MiB + 4/17 字节，受测试 MEM Inode_Size=1114112 约束，不将它描述为宿主文件大小上限。此内存服务不代表断电耐久性验收。
+
+tests/networks_nfs.rs 显式专项已通过 v3 与 v4.0，覆盖 300 项分页、中文/尾部空白、日期、链接拒绝、创建/重命名/移动/冲突、非空目录失败、读写、父句柄释放、取消、未知长度拒绝与下载长度变化。tools/nfs_conformance.py 已接入共用平台套件，固定普通版 JVM 和 Rust release 均通过相同业务、稳定写降级、COMMIT verifier 错误、两次 WRITE verifier 变化、首次成功写确认丢失等检查。代理确认实际字节留存且 WRITE 没有重放；两端均观察到续租与正常 CLOSE。取消后，固定 JVM 在该测试中未观察到成功 CLOSE，Rust 额外严格检查已完成 CLOSE；部分写入内容均保留。该观察不等价于断言 JVM 源码没有 finally 清理。
+
+严格 Clippy、格式和完整 Rust 回归通过，JDK/Samba/Ganesha 专项默认忽略；默认端口发现另有 TCP 模拟测试。Python 制品回归、OpenSpec 严格验证与 release 构建结果见阶段日志。源固定 Web/Pro 未改动。NFS 不据此勾选聚合项 3.4；SFTP 版本/证书条目、云盘、高级存储、内容加密与整体跨平台验收继续待办。
+
+复现 Ganesha 专项：
+
+```sh
+podman build -t localhost/folderspan-headless-rust-nfs-test:debian13 -f tools/nfs-test.Dockerfile tools
+cargo test --test networks_nfs --locked -- --ignored --nocapture
+```

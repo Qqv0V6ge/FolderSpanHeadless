@@ -1,6 +1,7 @@
 use crate::{
     ftp::Ftp,
     http_directory::HttpDirectory,
+    nfs::Nfs,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
     s3::S3,
     session::Session,
@@ -94,6 +95,7 @@ pub struct Entry {
 enum Client {
     Sftp(Sftp),
     S3(S3),
+    Nfs(Nfs),
     Smb(Smb),
     Ftp(Ftp),
     Http(HttpDirectory),
@@ -107,6 +109,7 @@ impl Client {
         Ok(match self {
             Self::Http(c) => Self::Http(c.transfer()?),
             Self::S3(c) => Self::S3(c.transfer()?),
+            Self::Nfs(c) => Self::Nfs(c.clone()),
             Self::Smb(c) => Self::Smb(c.clone()),
             Self::Ftp(c) => Self::Ftp(c.clone()),
             Self::Sftp(c) => Self::Sftp(c.clone()),
@@ -117,6 +120,7 @@ impl Client {
         match self {
             Self::Http(c) => c.list(path).await,
             Self::S3(c) => c.list(path).await,
+            Self::Nfs(c) => c.list(path).await,
             Self::Smb(c) => c.list(path).await,
             Self::Ftp(c) => c.list(path).await,
             Self::Sftp(c) => c.list(path).await,
@@ -128,14 +132,26 @@ impl Client {
         path: &str,
         size: i64,
         output: &mpsc::Sender<DownloadPart>,
+        cancel: &CancellationToken,
     ) -> Result<()> {
-        match self {
-            Self::Http(c) => c.download(path, size, output).await,
-            Self::S3(c) => c.download(path, size, output).await,
-            Self::Smb(c) => c.download(path, size, output).await,
-            Self::Ftp(c) => c.download(path, size, output).await,
-            Self::Sftp(c) => c.download(path, size, output).await,
-            Self::WebDav(c) => c.download(path, size, output).await,
+        let operation = async {
+            match self {
+                Self::Http(c) => c.download(path, size, output).await,
+                Self::Ftp(c) => c.download(path, size, output).await,
+                Self::Sftp(c) => c.download(path, size, output).await,
+                Self::S3(c) => c.download(path, size, output).await,
+                Self::Smb(c) => c.download(path, size, output).await,
+                Self::WebDav(c) => c.download(path, size, output).await,
+                Self::Nfs(c) => c.download(path, size, output, cancel).await,
+            }
+        };
+        if matches!(self, Self::Nfs(_)) {
+            operation.await
+        } else {
+            tokio::select! {
+                _=cancel.cancelled()=>Err(ResourceUnavailable("network transfer closed").into()),
+                result=operation=>result,
+            }
         }
     }
     async fn mutate(
@@ -148,6 +164,7 @@ impl Client {
         match self {
             Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
             Self::S3(c) => c.mutate(operation, path, destination, directory).await,
+            Self::Nfs(c) => c.mutate(operation, path, destination, directory).await,
             Self::Smb(c) => c.mutate(operation, path, destination, directory).await,
             Self::Ftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Sftp(c) => c.mutate(operation, path, destination, directory).await,
@@ -165,6 +182,7 @@ impl Client {
         let operation = async {
             match self {
                 Self::S3(c) => c.upload(path, size, input, consumed, cancel).await,
+                Self::Nfs(c) => c.upload(path, size, input, consumed, cancel).await,
                 Self::Smb(c) => c.upload(path, size, input, consumed).await,
                 Self::WebDav(c) => c.upload(path, size, input, consumed).await,
                 Self::Ftp(c) => c.upload(path, size, input, consumed).await,
@@ -174,7 +192,7 @@ impl Client {
                 }
             }
         };
-        if matches!(self, Self::S3(_)) {
+        if matches!(self, Self::S3(_) | Self::Nfs(_)) {
             operation.await
         } else {
             tokio::select! {
@@ -211,8 +229,8 @@ struct UploadInput {
     sender: Option<mpsc::Sender<Vec<u8>>>,
     accepted: u64,
 }
-fn capabilities(writable: bool) -> Value {
-    json!({"read":true,"write":writable,"delete":writable,"rename":writable,"sync":true})
+fn capabilities(writable: bool, sync: bool) -> Value {
+    json!({"read":true,"write":writable,"delete":writable,"rename":writable,"sync":sync})
 }
 pub async fn handle(
     method: &str,
@@ -252,6 +270,7 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = match input.config.protocol.as_str() {
+            "NFS" => Client::Nfs(Nfs::new(&input.config.host, &input.config.extras)?),
             "SMB" => Client::Smb(Smb::new(
                 &input.config.host,
                 &input.config.username,
@@ -393,7 +412,10 @@ pub async fn handle(
         ResourceUnavailable("network connection closed")
     );
     if operation == "/capabilities" {
-        return Ok(Reply::json(capabilities(network.client.writable())));
+        return Ok(Reply::json(capabilities(
+            network.client.writable(),
+            !matches!(network.client, Client::Nfs(_)),
+        )));
     }
     if matches!(
         operation,
@@ -480,13 +502,15 @@ pub async fn handle(
             if started.await.is_err() {
                 return;
             }
-            let result = tokio::select! {_=stop.cancelled()=>return,result=client.download(&input.path,input.size,&output)=>result};
+            let result = client
+                .download(&input.path, input.size, &output, &stop)
+                .await;
             if let Err(error) = result {
                 let _ = output.send(Err(error)).await;
             }
         });
         let close = cancel.clone();
-        let id = session.own_with_wait(
+        let id = session.own_with_cleanup(
             Download {
                 output: AsyncMutex::new(receiver),
                 cancel,

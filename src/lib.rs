@@ -27,3 +27,13 @@ pub mod wire;
 #[cfg(test)]
 #[path = "../tests/support/ftp_peer.rs"]
 pub(crate) mod ftp_test_peer;
+
+mod nfs_rpc;
+mod nfs_xdr;
+
+mod nfs3;
+mod nfs_common;
+
+mod nfs4;
+
+pub mod nfs;

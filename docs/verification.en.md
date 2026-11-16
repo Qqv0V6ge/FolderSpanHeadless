@@ -144,3 +144,23 @@ cargo test --test networks_smb --locked -- --ignored --nocapture
 ```
 
 Select a dialect through FOLDERSPAN_SMB_TEST_PROTOCOL (SMB2_02/SMB2_10/SMB3_00/SMB3_02/SMB3_11); FOLDERSPAN_SMB_TEST_ENCRYPT=1 checks rejection of required-encryption shares.
+
+
+## NFS v3/v4.0 stage
+
+Implemented on the same Fedora Linux development host and repository. The pinned behavior is ported using native TCP ONC RPC/XDR and AUTH_SYS, v3 MOUNT/GETPORT, and v4.0 COMPOUND, client identity, OPEN/confirmation, delegation return, renewal and CLOSE. No Cargo dependency was added, and runtime needs neither system mounts nor NFS tools. Operations/transfers own independent connections. RPC validates transaction IDs and acceptance/authentication status, with 128-fragment/8 MiB bounds. Cancellation/incomplete responses close the connection without reconnecting or replaying. An independent TCP test checks the mount v3/TCP portmapper request and rejects zero/invalid ports. Live Ganesha tests use explicit mountPort; host port 111 was not bound.
+
+Pinned defaults (v4, root export, uid/gid 0 and at most 16 groups), literal trailing spaces and prefix symlink checks are preserved. Protocol errors return 500, path/type/conflict failures 409, and unknown upload sizes 400. Directory metadata includes creation time 0 and actual modification time; platform pages contain at most 128 entries. sync remains false; unsupported copy/delete-empty-directory return 500, and directory deletion issues RMDIR without recursive emulation.
+
+Streams are bounded to 64 KiB. Known-length uploads advance only by acknowledged short-write counts and require browser EOF/length agreement. FILE_SYNC is requested; unstable replies retain a verifier and require matching final COMMIT. Changed verifiers fail without replay. V4 renews every 15 seconds and grants CLOSE up to five seconds after completion/cancellation. A lost OPEN confirmation cannot provide a known state handle for cleanup.
+
+The real peer is rootless Podman Ganesha 6.5-5 with FSAL_MEM, image cbf3e9222276d08c40179fd795c3e0e836fdd38462f4b8552613240aac9209ac. Private temporary exports and loopback random ports are cleaned afterward. An independent Python RPC seeder verifies actual bytes by reading them back. Files of 1 MiB + 4/17 bytes were exercised within the MEM fixture's Inode_Size=1114112 limit; that is not a host file-size limit or a power-loss durability result.
+
+The explicit networks_nfs integration passed v3/v4.0 metadata, 300 entries, Unicode/trailing spaces, symlink guards, CRUD/moves/conflicts, nonempty-directory rejection, streaming, parent-handle release, cancellation and invalid lengths. Shared nfs_conformance checks passed on pinned ordinary JVM and Rust release, including forced unstable WRITE replies, COMMIT/WRITE verifier changes and discarded successful WRITE confirmation. Actual data remains and WRITE counts prove no replay. Both peers showed renewal and normal CLOSE. This cancellation fixture did not observe successful JVM CLOSE; Rust additionally requires successful cancellation CLOSE. Both retain partially written data. This observation does not claim the JVM lacks finally cleanup.
+
+Strict Clippy, formatting and the complete Rust suite passed; JDK/Samba/Ganesha integration tests are explicitly ignored by default. Python artifact checks, strict OpenSpec validation and release results are recorded in stage logs. Pinned Web/Pro sources are unchanged. Aggregate task 3.4 remains open, including SFTP versions/certificate entries; cloud, advanced storage, encryption and platform acceptance also remain outstanding.
+
+```sh
+podman build -t localhost/folderspan-headless-rust-nfs-test:debian13 -f tools/nfs-test.Dockerfile tools
+cargo test --test networks_nfs --locked -- --ignored --nocapture
+```

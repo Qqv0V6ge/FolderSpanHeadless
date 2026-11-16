@@ -436,6 +436,8 @@ def run(base, secret):
     s3(base, secret, Runtime)
     from smb_conformance import smb
     smb(base, secret, Runtime)
+    from nfs_conformance import nfs
+    nfs(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)
