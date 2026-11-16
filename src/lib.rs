@@ -4,6 +4,7 @@ pub mod config;
 pub mod device_transfer;
 pub mod devices;
 pub mod files;
+pub mod ftp;
 pub mod http_directory;
 pub mod instance_lock;
 pub mod listeners;
@@ -18,3 +19,7 @@ pub mod tls_client;
 pub mod transport;
 pub mod webdav;
 pub mod wire;
+
+#[cfg(test)]
+#[path = "../tests/support/ftp_peer.rs"]
+pub(crate) mod ftp_test_peer;

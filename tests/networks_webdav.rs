@@ -440,15 +440,18 @@ async fn streaming_upload_download_owns_connections_and_checks_lengths() {
         )
         .await;
         if sent.is_ok() {
-            assert!(
-                call(
-                    &s,
-                    "POST",
-                    &format!("/uploads?handle={transfer}"),
-                    Value::Null
-                )
-                .await
-                .is_err()
+            let ended = call(
+                &s,
+                "POST",
+                &format!("/uploads?handle={transfer}"),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(
+                ended
+                    .map(|r| r.status)
+                    .unwrap_or_else(|e| Reply::from_error(e).status),
+                409
             );
         }
         s.release_wait(&transfer).await;
@@ -469,15 +472,18 @@ async fn streaming_upload_download_owns_connections_and_checks_lengths() {
     )
     .await
     .unwrap();
-    assert!(
-        call(
-            &s,
-            "POST",
-            &format!("/uploads?handle={transfer}"),
-            Value::Null
-        )
-        .await
-        .is_err()
+    let ended = call(
+        &s,
+        "POST",
+        &format!("/uploads?handle={transfer}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        ended
+            .map(|r| r.status)
+            .unwrap_or_else(|e| Reply::from_error(e).status),
+        500
     );
     assert_eq!(
         peer.seen

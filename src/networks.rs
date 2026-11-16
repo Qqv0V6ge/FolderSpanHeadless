@@ -1,4 +1,5 @@
 use crate::{
+    ftp::Ftp,
     http_directory::HttpDirectory,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
     session::Session,
@@ -74,22 +75,25 @@ pub struct Entry {
 }
 #[derive(Clone)]
 enum Client {
+    Ftp(Ftp),
     Http(HttpDirectory),
     WebDav(WebDav),
 }
 impl Client {
     fn writable(&self) -> bool {
-        matches!(self, Self::WebDav(_))
+        !matches!(self, Self::Http(_))
     }
     fn transfer(&self) -> Result<Self> {
         Ok(match self {
             Self::Http(c) => Self::Http(c.transfer()?),
+            Self::Ftp(c) => Self::Ftp(c.clone()),
             Self::WebDav(c) => Self::WebDav(c.transfer()?),
         })
     }
     async fn list(&self, path: &str) -> Result<Vec<Entry>> {
         match self {
             Self::Http(c) => c.list(path).await,
+            Self::Ftp(c) => c.list(path).await,
             Self::WebDav(c) => c.list(path).await,
         }
     }
@@ -101,6 +105,7 @@ impl Client {
     ) -> Result<()> {
         match self {
             Self::Http(c) => c.download(path, size, output).await,
+            Self::Ftp(c) => c.download(path, size, output).await,
             Self::WebDav(c) => c.download(path, size, output).await,
         }
     }
@@ -113,6 +118,7 @@ impl Client {
     ) -> Result<bool> {
         match self {
             Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
+            Self::Ftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
         }
     }
@@ -125,6 +131,7 @@ impl Client {
     ) -> Result<bool> {
         match self {
             Self::WebDav(c) => c.upload(path, size, input, consumed).await,
+            Self::Ftp(c) => c.upload(path, size, input, consumed).await,
             Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
         }
     }
@@ -148,7 +155,7 @@ struct Download {
 }
 struct Upload {
     input: AsyncMutex<UploadInput>,
-    result: watch::Receiver<Option<bool>>,
+    result: watch::Receiver<Option<Arc<Reply>>>,
     cancel: CancellationToken,
     size: i64,
 }
@@ -195,6 +202,13 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = match input.config.protocol.as_str() {
+            "FTP" => Client::Ftp(Ftp::new(
+                &input.config.host,
+                &input.config.username,
+                &input.config.password,
+                &input.config.separator,
+                &input.config.extras,
+            )?),
             "HttpDirectory" => Client::Http(HttpDirectory::new(
                 &input.config.host,
                 &input.config.username,
@@ -257,10 +271,12 @@ pub async fn handle(
         );
         let mut input = transfer.input.lock().await;
         if method == "PUT" {
-            ensure!(
-                transfer.result.borrow().is_none(),
-                ResourceUnavailable("network upload finished")
-            );
+            if let Some(result) = transfer.result.borrow().as_ref() {
+                if result.status != 200 {
+                    return Ok((**result).clone());
+                }
+                return Err(ResourceUnavailable("network upload finished").into());
+            }
             let next = input
                 .accepted
                 .checked_add(body.len() as u64)
@@ -268,7 +284,7 @@ pub async fn handle(
             if transfer.size >= 0 && next > transfer.size as u64 {
                 transfer.cancel.cancel();
                 input.sender.take();
-                return Err(PlatformFailure.into());
+                return Err(ResourceUnavailable("upload length exceeded").into());
             }
             let sender = input
                 .sender
@@ -284,16 +300,16 @@ pub async fn handle(
         input.sender.take();
         if transfer.size >= 0 && input.accepted != transfer.size as u64 {
             transfer.cancel.cancel();
-            return Err(PlatformFailure.into());
+            return Err(ResourceUnavailable("upload length mismatch").into());
         }
         drop(input);
         let mut result = transfer.result.clone();
         let finished = tokio::select! {
+            biased;
             _ = transfer.cancel.cancelled() => return Err(ResourceUnavailable("network transfer closed").into()),
-            result = result.wait_for(Option::is_some) => *result.map_err(|_| PlatformFailure)?,
+            result = result.wait_for(Option::is_some) => result.map_err(|_| PlatformFailure)?.as_ref().unwrap().clone(),
         };
-        ensure!(finished == Some(true), PlatformFailure);
-        return Ok(Reply::json(true));
+        return Ok((*finished).clone());
     }
     if method != "POST" {
         return Ok(Reply::error(404, "not_found", "unknown network operation"));
@@ -334,11 +350,21 @@ pub async fn handle(
             }
             let consumed = Arc::new(AtomicU64::new(0));
             let outcome = tokio::select! {
-                _ = stop.cancelled() => false,
-                result = client.upload(&input.path, input.size, receiver, consumed.clone()) =>
-                    result.unwrap_or(false) && consumed.load(Ordering::Acquire) == input.size as u64,
+                _ = stop.cancelled() => Err(ResourceUnavailable("network transfer closed").into()),
+                result = client.upload(&input.path, input.size, receiver, consumed.clone()) => result,
             };
-            result.send_replace(Some(outcome));
+            let reply = match outcome {
+                Ok(true)
+                    if input.size < 0 || consumed.load(Ordering::Acquire) == input.size as u64 =>
+                {
+                    Reply::json(true)
+                }
+                Ok(_) => Reply::from_error(
+                    ResourceUnavailable("upload ended before all bytes were consumed").into(),
+                ),
+                Err(error) => Reply::from_error(error),
+            };
+            result.send_replace(Some(Arc::new(reply)));
         });
         let close = cancel.clone();
         let id = session.own_with_wait(
@@ -409,14 +435,10 @@ pub async fn handle(
             Ok(Reply::json(json!({"id":id})))
         }
         "/stat" => {
-            let normalized = match &network.client {
-                Client::WebDav(client) => client.normalize(&input.path)?,
-                Client::Http(_) => input.path.clone(),
-            };
-            let (parent, name) = normalized
-                .trim_end_matches('/')
+            let (parent, name) = input
+                .path
                 .rsplit_once('/')
-                .unwrap_or(("/", normalized.as_str()));
+                .unwrap_or(("/", input.path.as_str()));
             let entries = network
                 .list(if parent.is_empty() { "/" } else { parent })
                 .await?;

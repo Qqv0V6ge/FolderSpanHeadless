@@ -69,3 +69,19 @@ tools/webdav_conformance.py is called by the shared platform suite. It passed ag
 XML is bounded to 8 MiB and 200000 nodes, with external entities rejected. Streaming Digest negotiates auth, rejecting auth-int-only or non-ASCII challenges safely. Additional real-server compatibility remains outstanding; the aggregate network task stays open.
 
 License packaging now pins the target, Cargo.lock SHA-256 and every license file hash, rejecting stale, modified or extra files. The selectors 0.41.0 crate omits its standalone license; the bundle includes Mozilla's original MPL 2.0, original source notice and source download/revision links. Four Python artifact-tool regressions pass. Dependency changes require license recollection.
+
+## FTP/FTPS stage
+
+Implemented in the same selected Linux directory. Added explicit FTPS, active/passive data channels and Auto/Utf8/Gb18030/ShiftJis/Cp949/Windows1251 encodings. Regressions cover bounded Unix/DOS LIST, hidden/symlink metadata, Unicode/trailing-space names, pages, create/delete/empty-directory removal, SITE CPFR/CPTO, rename, move conflicts, 2 MiB streams, unknown-size uploads, cancellation, length failures and no uncertain-write replay. Operations/transfers own separate connections and never reuse failed sockets.
+
+All 60 Rust tests, formatting, strict Clippy and five Python artifact-tool checks pass. Isolated stdlib peers and temporary certificates use no production accounts. Other LIST dialects and real-server acceptance remain open; aggregate task 3.4 is not complete.
+
+Both ftp and ftps in tools/ftp_conformance.py passed against the pinned standard JVM and Rust release, exercising both modes/all six encodings, dates, symlinks, copy/move/conflicts, pages, streams, unknown lengths, 409/500 classification, uncertain writes and certificate policy. They are called by the shared platform suite. FTPS probes need Python SSL and OpenSSL with x509 -not_before/-not_after; this host has OpenSSL 4.0.3. The native runtime requires neither Python nor the OpenSSL executable.
+
+Pinned Commons Net validates supplied certificate dates and the client enables hostname checks, without CA-path validation. Rust therefore accepts valid self-signed certificates matching the endpoint, only for FTP/FTPS. WebDAV, HTTP directory, ordinary outbound HTTP and device fingerprint policies are unchanged. Regressions reject expired/future dates, wrong SAN/CN, malformed DER, expired intermediates and invalid TLS 1.2/1.3 handshake signatures; CN fallback/wildcards are retained. This is not default PKI authentication.
+
+A direct JDK 17 Commons Net/Python FTP_TLS minimal comparison identified Java data-channel TLS shutdown differences. The peer tolerates that EOF, checks committed lengths/SHA-256, and sends the FTP completion response. Temporary runtimes, certificates, private keys and test trust stores were removed.
+
+Async uploads preserve terminal status/error classification instead of flattening failures into generic 500; length errors remain 409. Stat splits the original display path before normalization, matching StorageProvider and avoiding trailing-space/separator aliases.
+
+The suppaftp 12.2.1, asn1-rs-impl 0.2.0 and lazy-regex-proc_macros 3.6.2 crates omit workspace license texts. Original MIT texts, source notices and hashes are pinned to exact Cargo VCS commits; collection checks license identifiers/revisions/hashes and refuses changed overrides. Overall implementation remains incomplete.

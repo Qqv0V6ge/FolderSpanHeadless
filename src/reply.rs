@@ -15,7 +15,7 @@ impl std::fmt::Display for ResourceUnavailable {
 }
 impl std::error::Error for ResourceUnavailable {}
 use std::collections::BTreeMap;
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Reply {
     pub status: u16,
     pub headers: BTreeMap<String, String>,

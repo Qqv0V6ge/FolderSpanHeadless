@@ -427,6 +427,9 @@ def run(base, secret):
     http_directory(base, secret)
     from webdav_conformance import webdav
     webdav(base, secret, Runtime)
+    from ftp_conformance import ftp, ftps
+    ftp(base, secret, Runtime)
+    ftps(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)

@@ -80,6 +80,36 @@ class ArtifactTests(unittest.TestCase):
             bundle = root / ".cache/third-party-licenses/x86_64-unknown-linux-gnu"
             portable.verify_licenses(bundle, "x86_64-unknown-linux-gnu", root / "Cargo.lock")
 
+    def test_workspace_license_override_rejects_revision_and_text_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            source.mkdir()
+            vcs = source / ".cargo_vcs_info.json"
+            vcs.write_text(json.dumps({"git": {"sha1": "pinned"}}))
+            (root / "Cargo.lock").write_text("test lock")
+            override = root / "licenses/test-1"
+            override.mkdir(parents=True)
+            for name in ["LICENSE-MIT", "NOTICE"]:
+                (override / name).write_text("fixture " + name)
+            (override / "override.json").write_text(json.dumps({"license": "MIT", "revision": "pinned",
+                "files": {name: hashlib.sha256((override / name).read_bytes()).hexdigest() for name in ["LICENSE-MIT", "NOTICE"]}}))
+            metadata = {"resolve": {"root": "app", "nodes": [
+                {"id": "app", "deps": [{"pkg": "dep", "dep_kinds": [{"kind": None}]}]},
+                {"id": "dep", "deps": []}]},
+                "packages": [{"id": "dep", "name": "test", "version": "1", "license": "MIT",
+                              "manifest_path": str(source / "Cargo.toml")}]}
+            with patch.object(collect_licenses, "ROOT", root), patch.object(
+                    collect_licenses.subprocess, "check_output", return_value=json.dumps(metadata).encode()):
+                collect_licenses.main("x86_64-unknown-linux-gnu")
+                vcs.write_text(json.dumps({"git": {"sha1": "changed"}}))
+                with self.assertRaises(ValueError):
+                    collect_licenses.main("x86_64-unknown-linux-gnu")
+                vcs.write_text(json.dumps({"git": {"sha1": "pinned"}}))
+                (override / "LICENSE-MIT").write_text("changed")
+                with self.assertRaises(ValueError):
+                    collect_licenses.main("x86_64-unknown-linux-gnu")
+
     def test_binary_target_must_match(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "binary"

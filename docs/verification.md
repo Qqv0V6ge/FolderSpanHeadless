@@ -69,3 +69,19 @@ tools/webdav_conformance.py 由共用平台套件调用，已在固定普通版 
 XML 响应上限 8 MiB、节点上限 200000，拒绝外部实体；Digest 流式认证协商 auth，不接受只有 auth-int 的挑战，非 ASCII 挑战安全失败。真实服务差异仍需后续覆盖，不据这些本机对端检查宣称网络盘总项完成。
 
 修复许可打包缓存未校验当前依赖的问题：许可清单固定目标、Cargo.lock SHA-256 和每个许可文件的哈希；陈旧、篡改或额外文件均拒绝。selectors 0.41.0 上游包缺少独立许可文件，补入 Mozilla 原始 MPL 2.0 文本、原始源码声明及下载/版本链接。4 项 Python 制品工具回归通过。所有网络协议的许可包须随依赖变化重新收集，不能复用旧缓存。
+
+## FTP/FTPS 阶段
+
+仍在 Linux 主开发机 /home/webb/FolderSpanProjects/FolderSpanHeadlessRust 实施。新增 FTP/显式 FTPS、主动/被动模式、Auto/Utf8/Gb18030/ShiftJis/Cp949/Windows1251 六种路径编码，以及有界目录与传输。隐藏文件、符号链接标记、Unicode/尾部空白名称、128 项分页、创建/删除/仅删除空目录、SITE CPFR/CPTO、重命名、移动目标存在拒绝、2 MiB 读写、未知长度上传、取消、长度错误和不确定写入不重放均有回归。FTP 每个操作/传输持有独立连接，不复用失败连接。
+
+完整 Rust 回归现为 60 项通过，严格 Clippy 和格式检查通过；5 项 Python 制品工具测试通过。FTP 对端使用独立 Python 标准库服务，FTPS 单元对端临时生成证书，整个测试无需生产账号。真实 FTP 服务和非 Unix/DOS LIST 方言仍待覆盖，不能据此勾选整个 3.4。
+
+tools/ftp_conformance.py 的 ftp / ftps 已在固定普通版 JVM 和 Rust release 分别通过：两种连接模式、全部六种编码、目录元数据日期、符号链接、复制/移动/冲突、分页、2 MiB 往返、未知长度、409/500 错误分类、已接收后失败不重试及证书策略。共享 FTP/FTPS 探针已接入 tools/platform_conformance.py。FTPS 探针需要 Python SSL 和支持 x509 -not_before/-not_after 的 OpenSSL；本机实测为 OpenSSL 4.0.3。运行时不需要 Python/OpenSSL 命令。
+
+固定 JVM 的 Commons Net 默认信任策略只检查所提供证书的有效期，客户端另外启用主机名检查，未执行 CA 路径校验。Rust 据此接受有效且匹配主机名的自签名证书；这个兼容策略仅用于 FTP/FTPS，没有放宽 WebDAV、HTTP 目录、普通出站 HTTP 或设备指纹检查。过期、尚未生效、错误 SAN/CN、无效 DER、中间证书过期及 TLS 1.2/1.3 错误握手签名有拒绝回归。CN 回退和通配符按固定行为保留。此处不应被描述为默认 PKI 认证。
+
+共用对端调试时，直接使用 JDK 17 Commons Net 的最小复现与 Python FTP_TLS 对照确认了 Java 数据通道 TLS 结束方式的差异。对端在接收结束后容许该 EOF，并按已收到数据的长度/SHA-256 验证内容，然后返回 FTP 最终状态；不会因测试对端提前关闭控制连接而把传输误判为实现差异。临时 JVM/Rust 进程、证书、私钥和信任库均已清理。
+
+异步上传现在保留最终响应的状态/错误类型，不再将所有失败压成通用 500；长度错误保留 409，服务器错误按原协议映射。StorageProvider.stat 按固定源码先拆分原始显示路径，避免提前裁剪尾部空白或分隔符造成别名。
+
+新增依赖中三个发布包未携带工作区许可文本：suppaftp 12.2.1、asn1-rs-impl 0.2.0、lazy-regex-proc_macros 3.6.2。仓库保留对应 Cargo VCS 精确提交的原始 MIT 文本、来源声明和哈希；收集时核对版本目录、许可标识、提交与文件哈希，变更后拒绝复用覆盖。总体计划仍未完成。

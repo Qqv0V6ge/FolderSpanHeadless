@@ -1,1 +1,3 @@
 MPL-2.0.txt is the unmodified Mozilla Public License 2.0 text from https://www.mozilla.org/media/MPL/2.0/index.txt . SHA-256: 3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04. The pinned selectors 0.41.0 package omits a standalone license file; the collector includes this text, its original source notice and source download/revision URLs.
+
+The pinned suppaftp 12.2.1, asn1-rs-impl 0.2.0 and lazy-regex-proc_macros 3.6.2 crates omit their workspace license files. Their subdirectories preserve the upstream MIT text at each exact Cargo VCS revision, source links and hashes. Collection refuses changed license identifiers, revisions or asset hashes.

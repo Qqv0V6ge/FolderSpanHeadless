@@ -52,6 +52,17 @@ def main(target):
             notice += "Upstream revision: https://github.com/servo/stylo/tree/" + revision + "/selectors\n"
             (dest / "NOTICE").write_text(notice)
             texts = ["LICENSE-MPL-2.0", "NOTICE"]
+        override = ROOT / "licenses" / (package["name"] + "-" + package["version"])
+        if not texts and (override / "override.json").is_file():
+            info = json.loads((override / "override.json").read_text())
+            revision = json.loads((source / ".cargo_vcs_info.json").read_text())["git"]["sha1"]
+            if info["license"] != package["license"] or info["revision"] != revision:
+                raise ValueError("License override must be reviewed for " + package["name"])
+            for name in ["LICENSE-MIT", "NOTICE"]:
+                if hashlib.sha256((override / name).read_bytes()).hexdigest() != info["files"][name]:
+                    raise ValueError("License override changed for " + package["name"])
+                shutil.copy2(override / name, dest / name)
+                texts.append(name)
         if not texts:
             raise ValueError("License texts missing for " + package["name"])
         index.append({"name": package["name"], "version": package["version"], "license": package["license"], "texts": texts})
