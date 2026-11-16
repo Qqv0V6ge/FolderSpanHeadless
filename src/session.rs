@@ -1,15 +1,16 @@
 use crate::config::{private_directory, random_id};
 use anyhow::{Result, ensure};
-use serde_json::Value;
 use std::{
     any::Any,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
+
+type CallbackReceiver = oneshot::Receiver<Result<Vec<u8>>>;
 
 pub const MAX_SESSIONS: usize = 16;
 pub const RESOURCE_LIMIT: usize = 64;
@@ -24,13 +25,44 @@ pub struct Event {
     pub body: Vec<u8>,
     pub reply: bool,
 }
+struct Resource {
+    value: Arc<dyn Any + Send + Sync>,
+    close: Option<Box<dyn FnOnce() + Send + Sync>>,
+    wait: Option<tokio::task::JoinHandle<()>>,
+}
+impl Resource {
+    fn shutdown(&mut self) -> Option<tokio::task::JoinHandle<()>> {
+        if let Some(task) = &self.wait {
+            task.abort();
+        }
+        if let Some(close) = self.close.take() {
+            close();
+        }
+        self.wait.take()
+    }
+}
+impl Drop for Resource {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+struct ReplyGuard<'a> {
+    session: &'a Session,
+    id: i64,
+}
+impl Drop for ReplyGuard<'_> {
+    fn drop(&mut self) {
+        self.session.inner.lock().unwrap().replies.remove(&self.id);
+    }
+}
 struct Inner {
-    resources: HashMap<String, Arc<dyn Any + Send + Sync>>,
+    resources: HashMap<String, Resource>,
     replies: HashMap<i64, oneshot::Sender<Result<Vec<u8>>>>,
     last_access: Instant,
     last_heartbeat: Instant,
     attached: bool,
     next_event: i64,
+    latest: VecDeque<Event>,
 }
 pub struct Session {
     pub token: String,
@@ -40,6 +72,7 @@ pub struct Session {
     pub operations: Arc<tokio::sync::Semaphore>,
     events: mpsc::Sender<Event>,
     pub receiver: tokio::sync::Mutex<mpsc::Receiver<Event>>,
+    signal: tokio::sync::Notify,
 }
 impl Session {
     pub fn new(root: &Path) -> Result<Arc<Self>> {
@@ -59,11 +92,13 @@ impl Session {
                 last_heartbeat: now,
                 attached: false,
                 next_event: 0,
+                latest: VecDeque::new(),
             }),
             cancel: CancellationToken::new(),
             operations: Arc::new(tokio::sync::Semaphore::new(REQUEST_LIMIT)),
             events,
             receiver: tokio::sync::Mutex::new(receiver),
+            signal: tokio::sync::Notify::new(),
         }))
     }
     pub fn expired(&self) -> bool {
@@ -89,17 +124,45 @@ impl Session {
         Ok(())
     }
     pub fn own<T: Any + Send + Sync>(&self, value: T) -> Result<String> {
-        let mut i = self.inner.lock().unwrap();
+        self.own_with_close(value, || {})
+    }
+    pub fn own_with_close<T: Any + Send + Sync>(
+        &self,
+        value: T,
+        close: impl FnOnce() + Send + Sync + 'static,
+    ) -> Result<String> {
+        self.insert_resource(value, close, None)
+    }
+    pub fn own_with_wait<T: Any + Send + Sync>(
+        &self,
+        value: T,
+        close: impl FnOnce() + Send + Sync + 'static,
+        task: tokio::task::JoinHandle<()>,
+    ) -> Result<String> {
+        self.insert_resource(value, close, Some(task))
+    }
+    fn insert_resource<T: Any + Send + Sync>(
+        &self,
+        value: T,
+        close: impl FnOnce() + Send + Sync + 'static,
+        wait: Option<tokio::task::JoinHandle<()>>,
+    ) -> Result<String> {
+        let resource = Resource {
+            value: Arc::new(value),
+            close: Some(Box::new(close)),
+            wait,
+        };
+        let mut inner = self.inner.lock().unwrap();
         ensure!(
             !self.cancel.is_cancelled(),
             crate::reply::ResourceUnavailable("session closed")
         );
         ensure!(
-            i.resources.len() < RESOURCE_LIMIT,
+            inner.resources.len() < RESOURCE_LIMIT,
             crate::reply::ResourceUnavailable("platform resource capacity reached")
         );
         let id = random_id(16);
-        i.resources.insert(id.clone(), Arc::new(value));
+        inner.resources.insert(id.clone(), resource);
         Ok(id)
     }
     pub fn resource<T: Any + Send + Sync>(&self, id: &str) -> Result<Arc<T>> {
@@ -110,18 +173,43 @@ impl Session {
         );
         i.resources
             .get(id)
-            .cloned()
+            .map(|r| r.value.clone())
             .and_then(|r| r.downcast().ok())
             .ok_or_else(|| anyhow::anyhow!("unknown session resource"))
     }
     pub fn release(&self, id: &str) {
-        self.inner.lock().unwrap().resources.remove(id);
+        let resource = { self.inner.lock().unwrap().resources.remove(id) };
+        drop(resource);
+    }
+    pub async fn release_wait(&self, id: &str) {
+        let resource = { self.inner.lock().unwrap().resources.remove(id) };
+        if let Some(mut resource) = resource {
+            let task = resource.shutdown();
+            drop(resource);
+            if let Some(task) = task {
+                let _ = task.await;
+            }
+        }
+    }
+    fn close_tasks(&self) -> Vec<tokio::task::JoinHandle<()>> {
+        self.cancel.cancel();
+        let mut inner = self.inner.lock().unwrap();
+        inner.replies.clear();
+        inner.latest.clear();
+        let resources = std::mem::take(&mut inner.resources);
+        drop(inner);
+        resources
+            .into_values()
+            .filter_map(|mut resource| resource.shutdown())
+            .collect()
     }
     pub fn close(&self) {
-        self.cancel.cancel();
-        let mut i = self.inner.lock().unwrap();
-        i.replies.clear();
-        i.resources.clear();
+        self.close_tasks();
+    }
+    pub async fn close_wait(&self) {
+        for task in self.close_tasks() {
+            let _ = task.await;
+        }
     }
     pub fn emit(
         &self,
@@ -129,7 +217,16 @@ impl Session {
         kind: &str,
         body: Vec<u8>,
         reply: bool,
-    ) -> Result<Option<oneshot::Receiver<Result<Vec<u8>>>>> {
+    ) -> Result<Option<CallbackReceiver>> {
+        Ok(self.publish(handle, kind, body, reply)?.1)
+    }
+    fn publish(
+        &self,
+        handle: &str,
+        kind: &str,
+        body: Vec<u8>,
+        reply: bool,
+    ) -> Result<(i64, Option<CallbackReceiver>)> {
         ensure!(
             body.len() <= crate::wire::BODY_LIMIT,
             "platform event too large"
@@ -158,20 +255,84 @@ impl Session {
             self.close();
             anyhow::bail!("platform event queue overflow; resources released");
         }
+        self.signal.notify_one();
         if reply {
             i.replies.insert(id, tx);
-            Ok(Some(rx))
+            Ok((id, Some(rx)))
         } else {
-            Ok(None)
+            Ok((id, None))
         }
     }
-    pub async fn callback(&self, handle: &str, kind: &str, value: Value) -> Result<Vec<u8>> {
-        let rx = self
-            .emit(handle, kind, serde_json::to_vec(&value)?, true)?
-            .unwrap();
+    pub async fn next_event(&self) -> Result<Event> {
+        let mut receiver = self.receiver.lock().await;
+        loop {
+            ensure!(
+                !self.cancel.is_cancelled(),
+                crate::reply::ResourceUnavailable("session closed")
+            );
+            if let Ok(event) = receiver.try_recv() {
+                return Ok(event);
+            }
+            if let Some(event) = self.inner.lock().unwrap().latest.pop_front() {
+                return Ok(event);
+            }
+            tokio::select! {
+                _=self.cancel.cancelled()=>return Err(crate::reply::ResourceUnavailable("session closed").into()),
+                _=self.signal.notified()=>{},
+            }
+        }
+    }
+    pub fn emit_latest(
+        &self,
+        handle: &str,
+        kind: &str,
+        body: Vec<u8>,
+        complete: bool,
+    ) -> Result<()> {
+        ensure!(
+            body.len() <= crate::wire::BODY_LIMIT,
+            "platform event too large"
+        );
+        let mut inner = self.inner.lock().unwrap();
+        ensure!(
+            !self.cancel.is_cancelled(),
+            crate::reply::ResourceUnavailable("session closed")
+        );
+        let position = inner.latest.iter().position(|event| event.handle == handle);
+        if complete {
+            if let Some(position) = position {
+                inner.latest.remove(position);
+            }
+            drop(inner);
+            self.emit(handle, kind, body, false)?;
+            return Ok(());
+        }
+        ensure!(
+            position.is_some() || inner.latest.len() < RESOURCE_LIMIT,
+            "latest event capacity reached"
+        );
+        inner.next_event += 1;
+        let event = Event {
+            id: inner.next_event,
+            handle: handle.into(),
+            kind: kind.into(),
+            body,
+            reply: false,
+        };
+        if let Some(position) = position {
+            inner.latest[position] = event;
+        } else {
+            inner.latest.push_back(event);
+        }
+        self.signal.notify_one();
+        Ok(())
+    }
+    pub async fn callback(&self, handle: &str, kind: &str, body: Vec<u8>) -> Result<Vec<u8>> {
+        let (id, receiver) = self.publish(handle, kind, body, true)?;
+        let _guard = ReplyGuard { session: self, id };
         tokio::select! {
             _=self.cancel.cancelled()=>anyhow::bail!("session closed"),
-            value=rx=>value?,
+            value=receiver.unwrap()=>value?,
         }
     }
     pub fn reply(&self, id: i64, body: Vec<u8>, failed: bool) -> Result<()> {
@@ -256,5 +417,55 @@ mod tests {
         s.reply(1, b"true".to_vec(), false).unwrap();
         assert!(s.reply(1, vec![], false).is_err());
         assert_eq!(reply.blocking_recv().unwrap().unwrap(), b"true");
+    }
+    #[test]
+    fn close_runs_once_even_while_a_resource_is_borrowed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        let s = Session::new(root.path()).unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let closed = count.clone();
+        let id = s
+            .own_with_close(7u32, move || {
+                closed.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+        let borrowed = s.resource::<u32>(&id).unwrap();
+        s.release(&id);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(*borrowed, 7);
+        s.close();
+        drop(borrowed);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[cfg(test)]
+mod latest_tests {
+    use super::*;
+    #[tokio::test]
+    async fn progress_is_conflated_and_completion_has_priority() {
+        let root = tempfile::tempdir().unwrap();
+        let s = Session::new(root.path()).unwrap();
+        for i in 0..1000 {
+            s.emit_latest(
+                "progress",
+                "device-progress",
+                i.to_string().into_bytes(),
+                false,
+            )
+            .unwrap();
+        }
+        s.emit("approval", "http-request", b"normal".to_vec(), false)
+            .unwrap();
+        assert_eq!(s.next_event().await.unwrap().body, b"normal");
+        assert_eq!(s.next_event().await.unwrap().body, b"999");
+        s.emit_latest("progress", "device-progress", b"old".to_vec(), false)
+            .unwrap();
+        s.emit_latest("progress", "device-progress", b"complete".to_vec(), true)
+            .unwrap();
+        assert_eq!(s.next_event().await.unwrap().body, b"complete");
+        assert!(s.inner.lock().unwrap().latest.is_empty());
+        assert!(!s.cancel.is_cancelled());
     }
 }

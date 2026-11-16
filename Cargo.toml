@@ -8,6 +8,9 @@ publish = false
 description = "Independent native host for the FolderSpan Web UI v1 protocol"
 
 [dependencies]
+prost = "0.14"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
@@ -35,15 +38,14 @@ fs2 = "0.4"
 zeroize = "1"
 zstd = "0.13"
 if-addrs = "0.13"
+socket2 = "0.6"
 percent-encoding = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
 
 [dev-dependencies]
-futures-util = "0.3"
 tempfile = "3"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 
 [profile.release]

@@ -1,7 +1,7 @@
 use crate::{reply::Reply, session::Session};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use tokio::{
     sync::{Mutex, mpsc},
     task::AbortHandle,
@@ -27,7 +27,7 @@ async fn emit(output: &mpsc::Sender<Result<Vec<u8>>>, bytes: &[u8]) -> Result<()
     }
     Ok(())
 }
-async fn transform<O: Operation>(
+pub(crate) async fn transform<O: Operation>(
     mut op: O,
     decompress: bool,
     mut input: mpsc::Receiver<Vec<u8>>,
@@ -125,16 +125,19 @@ pub async fn handle(
                 let _ = output_tx.send(Err(e)).await;
             }
         });
-        let handle = session.own(Compression {
-            input: Mutex::new(Some(input_tx)),
-            output: Mutex::new(output),
-            task: task.abort_handle(),
-        })?;
+        let abort = task.abort_handle();
+        let handle = session.own_with_wait(
+            Compression {
+                input: Mutex::new(Some(input_tx)),
+                output: Mutex::new(output),
+                task: task.abort_handle(),
+            },
+            move || abort.abort(),
+            task,
+        )?;
         return Ok(Reply::json(json!({"id":handle})));
     }
-    let query: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
-        .into_owned()
-        .collect();
+    let query = crate::wire::query(query);
     let id = query.get("handle").context("handle required")?;
     let stream = session.resource::<Compression>(id)?;
     match method {

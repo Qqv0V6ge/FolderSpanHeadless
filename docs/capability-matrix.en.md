@@ -17,8 +17,9 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | Cloud accounts and official authorization | Not implemented | Preserve Pro distribution boundary and complete authorization flows |
 | Resume, versions and native sharing | Not implemented | Include uncertain-write evidence and prohibit automatic replay |
 | Content encryption | Not implemented | Passwords, names, private staging and bidirectional formats |
-| UDP discovery and device TLS/framed/direct transfers | Not implemented | Identity foundation exists; transport remains outstanding |
-| Share/MCP/device listeners and outbound HTTP | Not implemented | Streaming bodies, pinning, browser approvals and cleanup |
+| UDP, device TLS/framing, direct files, FSAR v2 archives and relay | Implemented; Linux integration passed | ALPN/pinning/signatures, credit/stream limits, pause, terminal markers, incomplete-target cleanup, NONE/Zstd, entry approvals and partial results; JVM/real-device interoperability outstanding |
+| Share/MCP/device listeners | Implemented; Linux integration passed | Shared HTTP/HTTPS port, body limits, loopback-only MCP, approval port, file ranges, 40 interrupted callbacks and port reuse; full Web flow outstanding |
+| Outbound HTTP | Implemented; Linux integration passed | Bounded bodies, lengths/headers, no redirects or automatic retries, explicit capture/pinning, isolation and cancellation |
 | Pinned JS Web | Built and sealed | Production Kotlin JS with webpack minimization disabled; source remained unchanged |
 | Six-target checks and portable tooling | Configured | Linux x64 preview built; five other targets not built or behavior-tested |
 | Real Web application flows / Wasm / comparative performance | Outstanding | Browser login page only; native measurements are one sample without JVM comparison |

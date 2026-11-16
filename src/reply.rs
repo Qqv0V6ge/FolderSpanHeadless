@@ -1,4 +1,12 @@
 #[derive(Debug)]
+pub struct PlatformFailure;
+impl std::fmt::Display for PlatformFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("platform operation failed")
+    }
+}
+impl std::error::Error for PlatformFailure {}
+#[derive(Debug)]
 pub struct ResourceUnavailable(pub &'static str);
 impl std::fmt::Display for ResourceUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -34,6 +42,9 @@ impl Reply {
         }
     }
     pub fn from_error(e: anyhow::Error) -> Self {
+        if e.is::<PlatformFailure>() {
+            return Self::error(500, "platform_error", "platform operation failed");
+        }
         if let Some(error) = e.downcast_ref::<ResourceUnavailable>() {
             return Self::error(409, "resource_unavailable", error.0);
         }

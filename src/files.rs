@@ -7,7 +7,6 @@ use cap_std::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     sync::Mutex,
@@ -126,7 +125,61 @@ impl FilePolicy {
         let (parent, name, _) = self.parent(path, session)?;
         Ok(parent.open_dir_nofollow(name)?)
     }
-    fn open(
+    pub(crate) fn make_directory(&self, path: &Path, session: &Session) -> Result<()> {
+        self.check(path, session)?;
+        let absolute = std::path::absolute(path)?;
+        let root = absolute.ancestors().last().context("no path root")?;
+        let mut dir = Dir::open_ambient_dir(root, ambient_authority())?;
+        for part in absolute.strip_prefix(root)?.components() {
+            match part {
+                Component::Normal(name) => {
+                    dir = match dir.open_dir_nofollow(name) {
+                        Ok(child) => child,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            match dir.create_dir(name) {
+                                Ok(()) => {}
+                                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                                Err(e) => return Err(e.into()),
+                            }
+                            dir.open_dir_nofollow(name)?
+                        }
+                        Err(error) => return Err(error.into()),
+                    };
+                }
+                Component::CurDir => {}
+                _ => return Err(denied()),
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn receive_target(&self, path: &Path, session: &Session) -> Result<ReceiveTarget> {
+        self.check(path, session)?;
+        self.make_directory(path.parent().context("no file parent")?, session)?;
+        let (parent, name, _) = self.parent(path, session)?;
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o600).custom_flags(libc::O_NONBLOCK);
+        }
+        match parent.open_with(&name, &options) {
+            Ok(file) => Ok(ReceiveTarget {
+                file: file.into_std(),
+                cleanup: Some((parent, name)),
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(ReceiveTarget {
+                file: self.open(path, session, true, false, false)?.into_std(),
+                cleanup: None,
+            }),
+            Err(error) => Err(error.into()),
+        }
+    }
+    pub(crate) fn open(
         &self,
         path: &Path,
         session: &Session,
@@ -196,9 +249,7 @@ impl FilePolicy {
     }
     pub fn handle(&self, method: &str, raw: &str, body: &[u8], session: &Session) -> Result<Reply> {
         let (path, query) = raw.split_once('?').unwrap_or((raw, ""));
-        let q: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
-            .into_owned()
-            .collect();
+        let q = crate::wire::query(query);
         let query = |k: &str| {
             q.get(k)
                 .map(String::as_str)
@@ -623,6 +674,60 @@ pub fn roots() -> Value {
         )
     }
 }
+
+pub(crate) struct ReceiveTarget {
+    pub file: std::fs::File,
+    cleanup: Option<(Dir, PathBuf)>,
+}
+impl ReceiveTarget {
+    pub fn commit(&mut self) {
+        self.cleanup = None;
+    }
+}
+fn file_identity(file: &std::fs::File) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = file.metadata().ok()?;
+        Some((m.dev(), m.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+        };
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), &mut info) } == 0 {
+            return None;
+        }
+        Some((
+            info.dwVolumeSerialNumber as u64,
+            ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64,
+        ))
+    }
+}
+impl Drop for ReceiveTarget {
+    fn drop(&mut self) {
+        if let Some((parent, name)) = &self.cleanup {
+            let mut options = OpenOptions::new();
+            options.read(true).follow(FollowSymlinks::No);
+            #[cfg(unix)]
+            {
+                use cap_std::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NONBLOCK);
+            }
+            if let Ok(current) = parent.open_with(name, &options) {
+                let a = file_identity(&self.file);
+                let b = file_identity(&current.into_std());
+                if a.is_some() && a == b {
+                    let _ = parent.remove_file(name);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

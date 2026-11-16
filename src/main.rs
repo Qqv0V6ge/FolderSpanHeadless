@@ -47,7 +47,7 @@ fn main() -> Result<()> {
             signal.cancel();
         });
         let app = server::App::new(config.clone(), credentials)?;
-        let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await?;
+        let listener = folderspan_headless_rust::listeners::bind_public(config.port)?;
         println!(
             "FolderSpanHeadlessRust v1: http://localhost:{} and https://localhost:{}",
             listener.local_addr()?.port(),

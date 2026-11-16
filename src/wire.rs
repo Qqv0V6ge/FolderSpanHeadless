@@ -102,8 +102,9 @@ pub fn is_body_route(method: &str, raw: &str) -> bool {
         "/networks/downloads" | "/http/download" | "/devices/read" => method == "GET",
         "/networks/uploads" | "/http/upload" | "/compression" => matches!(method, "PUT" | "GET"),
         "/networks/advanced/upload-chunk" => method == "PUT",
-        "/devices/transport" => url::form_urlencoded::parse(query.as_bytes())
-            .any(|(k, v)| k == "operation" && matches!(v.as_ref(), "body" | "data")),
+        "/devices/transport" => self::query(query)
+            .get("operation")
+            .is_some_and(|v| matches!(v.as_str(), "body" | "data")),
         _ => false,
     }
 }
@@ -149,5 +150,25 @@ mod tests {
             "GET",
             "/api/web-ui/platform/files/content?path=x"
         ));
+    }
+}
+
+// Kotlin queryParameters[name] uses the first value for duplicate parameters.
+pub fn query(raw: &str) -> std::collections::HashMap<String, String> {
+    let mut values = std::collections::HashMap::new();
+    for (key, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+        values
+            .entry(key.into_owned())
+            .or_insert_with(|| value.into_owned());
+    }
+    values
+}
+#[cfg(test)]
+mod query_tests {
+    #[test]
+    fn duplicate_query_uses_first_and_decodes_once() {
+        let q = super::query("handle=one&handle=two&path=a%252Fb%20%2B");
+        assert_eq!(q["handle"], "one");
+        assert_eq!(q["path"], "a%2Fb +");
     }
 }

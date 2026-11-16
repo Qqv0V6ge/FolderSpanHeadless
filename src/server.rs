@@ -87,6 +87,7 @@ impl App {
         let mut sessions = self.sessions.lock().unwrap();
         ensure!(sessions.len() < MAX_SESSIONS, "session capacity reached");
         let session = Session::new(&self.config.data_dir)?;
+        session.own(session.cache.clone())?;
         sessions.insert(session.token.clone(), session.clone());
         Ok(session)
     }
@@ -118,9 +119,16 @@ impl App {
             }
         });
     }
-    pub fn close(&self) {
-        for (_, s) in self.sessions.lock().unwrap().drain() {
-            s.close();
+    pub async fn close(&self) {
+        let sessions = self
+            .sessions
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, s)| s)
+            .collect::<Vec<_>>();
+        for session in sessions {
+            session.close_wait().await;
         }
     }
     pub async fn operation(
@@ -141,6 +149,45 @@ impl App {
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
                 r=crate::compression::handle(method,path,body,&session)=>r.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if path.starts_with("/api/web-ui/platform/http/") {
+            let _permit = permit;
+            return tokio::select! {
+                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
+                result=crate::outbound_http::handle(method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if path.starts_with("/api/web-ui/platform/devices/") {
+            let _permit = permit;
+            return tokio::select! {
+                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
+                result=crate::devices::handle(method,path,body,&session,&self.identity,self.files.clone())=>result.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if method == "DELETE" && path.split('?').next() == Some("/api/web-ui/platform/resources") {
+            let id = url::form_urlencoded::parse(
+                path.split_once('?')
+                    .map(|(_, q)| q)
+                    .unwrap_or("")
+                    .as_bytes(),
+            )
+            .find(|(name, _)| name == "handle")
+            .map(|(_, value)| value.into_owned());
+            if let Some(id) = id {
+                session.release_wait(&id).await;
+                return Reply::json(true);
+            }
+            return Reply::error(400, "invalid_argument", "invalid platform request");
+        }
+        if path == "/api/web-ui/platform/listeners"
+            || path.starts_with("/api/web-ui/platform/listeners/")
+            || path.starts_with("/api/web-ui/platform/listeners?")
+        {
+            let _permit = permit;
+            return tokio::select! {
+                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
+                result=crate::listeners::handle(method,path,body,&session,&self.identity,self.files.clone())=>result.unwrap_or_else(Reply::from_error),
             };
         }
         let files = self.files.clone();
@@ -456,7 +503,6 @@ async fn serve_socket(app: &Arc<App>, s: &Arc<Session>, ws: &mut WebSocket) -> R
     let mut jobs: JoinSet<(i64, Reply)> = JoinSet::new();
     let mut tasks: HashMap<i64, tokio::task::AbortHandle> = HashMap::new();
     let mut last_id = 0i64;
-    let mut events = s.receiver.lock().await;
     let mut timer = interval(Duration::from_secs(20));
     timer.tick().await;
     let result=async {
@@ -468,8 +514,8 @@ async fn serve_socket(app: &Arc<App>, s: &Arc<Session>, ws: &mut WebSocket) -> R
                     send(ws,Packet::new("heartbeat")).await?;
                     ws.send(Message::Ping(vec![].into())).await?;
                 },
-                event=events.recv()=>{
-                    let Some(e)=event else{break};
+                event=s.next_event()=>{
+                    let e=event?;
                     let mut p=Packet::new("event");p.header.id=e.id;p.header.handle=e.handle;p.header.event_type=e.kind;p.header.requires_reply=e.reply;p.body=e.body;send(ws,p).await?;
                 },
                 done=jobs.join_next(),if !jobs.is_empty()=>{
@@ -542,7 +588,7 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, cancel: CancellationTok
             }
         }
     }
-    app.close();
+    app.close().await;
     jobs.abort_all();
     while jobs.join_next().await.is_some() {}
     Ok(())

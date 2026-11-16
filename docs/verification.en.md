@@ -28,3 +28,14 @@ An isolated agent-browser session rendered the actual Web login page: [screensho
 [Measurements](linux-x64-metrics.json) are a single Linux loopback, warm-cache, 16 MiB range-read sample. Idle RSS was measured without active browser business; transfer RSS is sampled, not a continuous peak. No JVM comparison or performance-gain claim is made.
 
 Not verified: the other five targets, macOS/Windows behavior, Wasm, the complete shared JVM protocol suite, cross-language compression/encryption formats, and outstanding capability-matrix protocols. The six-target workflow is configuration only and has not run in CI.
+
+
+## HTTP, listeners and devices (2026-11-16)
+
+In the same Linux directory, formatting, strict Clippy and locked all-target tests passed: 42 tests, with the JDK lock test ignored by default. Added four outbound HTTP tests, sixteen listener/device integration tests, and frame/FSAR/resource/progress unit checks. Tests use temporary state and local peers without production accounts.
+
+Coverage includes bounded 2 MiB HTTP streams, lengths/headers, redirects disabled, explicit capture/pinning, isolation/cancellation, shared HTTP/HTTPS ports, loopback-only MCP and limits, device ALPN/approval ports, private-path/symlink rejection, forty interrupted approvals and port reuse.
+
+Device tests cover little-endian framing, 64 KiB payloads, 256 streams, exhausted/restored credit, cancelled reservations, control frames, Ping/Pong and reset. Host transfers cover automatic OPEN, pause/resume, terminal-marker commitment, cleanup of new partial targets, retention of existing partial-write evidence, NONE/Zstd FSAR v2, directories/empty/Unicode files, entry approvals, traversal rejection, partial results, late-frame draining and relay. A fixed FSAR byte fixture is checked; Rust round trips do not establish JVM interoperability. Existing partial writes are retained without automatic replay.
+
+Prost handles pinned Protobuf fields without Java/protoc at runtime. The independent repository is non-shallow with no tags or remote; its development version stays 0.1.0, with management v1, FSAR v2 and the identity version unchanged. Network/cloud/content-encryption work and overall acceptance remain incomplete.
