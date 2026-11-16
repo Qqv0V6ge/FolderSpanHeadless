@@ -10,10 +10,11 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | Sessions, resource ownership, callbacks, cancellation, expiry | Implemented foundations | Unit tests, capacity and disconnect checks; shared concurrent approvals, cancellation/capacity recovery, resource slots, event overflow, disconnect cleanup and lease expiry passed |
 | Local files, metadata, pagination, range I/O, conflicts, path protection | Implemented on Linux | Unicode, symlink, private-ancestor, non-UTF-8 listing and sparse >4 GiB tests; other platforms outstanding |
 | NONE/Zstd streaming | Implemented | Round trip, truncation and trailing data checks; JVM archive interchange outstanding |
-| Persistent RSA/TLS identity | Implemented foundations | Identity/signature tests; device protocol not connected |
+| Persistent RSA/TLS identity | Implemented foundations | Identity/signature tests and device ALPN/pinning tests; full interoperability outstanding |
 | JVM/Rust instance exclusion | Linux verified | Bidirectional FileChannel/native lock test and clean shutdown |
 | HTTP directory | Implemented; Linux and pinned JVM shared checks passed | Origin/root boundaries, HTML/Unicode, 128-entry pages, read-only enforcement, bounded downloads/cancellation and credential-safe redirects |
-| FTP/FTPS, SFTP, SMB, WebDAV, S3 | Not implemented | Full protocol behavior, permissions and cancellation |
+| WebDAV | Implemented; Linux and pinned JVM shared checks passed | Basic/Digest/Token and custom headers, XML metadata, path encoding, streaming I/O, COPY/MOVE overwrite rules, upload lengths/backpressure cancellation and no uncertain-write replay |
+| FTP/FTPS, SFTP, SMB, S3 | Not implemented | Full protocol behavior, permissions and cancellation |
 | NFS v3 and v4.0 | Not implemented | Existing RPC/XDR behavior must be ported; v3-only support is insufficient |
 | Cloud accounts and official authorization | Not implemented | Preserve Pro distribution boundary and complete authorization flows |
 | Resume, versions and native sharing | Not implemented | Include uncertain-write evidence and prohibit automatic replay |
@@ -23,6 +24,6 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | Outbound HTTP | Implemented; Linux integration passed | Bounded bodies, lengths/headers, no redirects or automatic retries, explicit capture/pinning, isolation and cancellation |
 | Pinned JS Web | Built and sealed | Production Kotlin JS with webpack minimization disabled; source remained unchanged |
 | Six-target checks and portable tooling | Configured | Linux x64 preview built; five other targets not built or behavior-tested |
-| Real Web application flows / Wasm / comparative performance | Outstanding | Browser login page only; native measurements are one sample without JVM comparison |
+| Real Web application flows / Wasm / comparative performance | Outstanding | JS login/list/create/rename passed; complete flows and Wasm outstanding; native measurements are one sample without JVM comparison |
 
 Windows handle-relative rename is not implemented and fails explicitly. macOS behavior and capacity privacy branches have not been exercised on hardware. These limitations prevent a full compatibility claim.

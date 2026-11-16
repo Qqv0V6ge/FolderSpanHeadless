@@ -16,4 +16,5 @@ pub mod session;
 pub mod tls;
 pub mod tls_client;
 pub mod transport;
+pub mod webdav;
 pub mod wire;

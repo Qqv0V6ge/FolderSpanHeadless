@@ -41,6 +41,9 @@ zstd = "0.13"
 if-addrs = "0.13"
 socket2 = "0.6"
 percent-encoding = "2"
+digest_auth = "0.3"
+roxmltree = "0.21"
+time = { version = "0.3", features = ["parsing"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }

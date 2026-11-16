@@ -18,14 +18,14 @@ pub struct HttpDirectory {
     authorization: Option<header::HeaderValue>,
     client: Client,
 }
-fn segment(value: &str) -> bool {
+pub(crate) fn segment(value: &str) -> bool {
     let trimmed = value.trim();
     !trimmed.is_empty()
         && !matches!(trimmed, "." | "..")
         && !value.contains(['/', '\\'])
         && !value.chars().any(char::is_control)
 }
-fn segments(url: &Url) -> Option<Vec<String>> {
+pub(crate) fn segments(url: &Url) -> Option<Vec<String>> {
     let path = url.path().trim_matches('/');
     if path.is_empty() {
         return Some(vec![]);
@@ -40,7 +40,7 @@ fn segments(url: &Url) -> Option<Vec<String>> {
         })
         .collect()
 }
-fn raw_path_safe(value: &str) -> bool {
+pub(crate) fn raw_path_safe(value: &str) -> bool {
     let path = value
         .split_once("://")
         .map(|(_, rest)| rest.split_once('/').map(|(_, path)| path).unwrap_or(""))
@@ -57,7 +57,7 @@ fn raw_path_safe(value: &str) -> bool {
                 .is_ok_and(|s| segment(&s))
         })
 }
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     Ok(Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -70,22 +70,26 @@ fn client() -> Result<Client> {
 fn failure(message: &'static str) -> anyhow::Error {
     ResourceUnavailable(message).into()
 }
+pub(crate) fn root_url(host: &str) -> Result<Url> {
+    ensure!(
+        !host.chars().any(char::is_control) && !host.contains('\\') && raw_path_safe(host),
+        "invalid HTTP directory root"
+    );
+    let root = Url::parse(host)?;
+    ensure!(
+        matches!(root.scheme(), "http" | "https")
+            && root.host_str().is_some()
+            && root.username().is_empty()
+            && root.password().is_none_or(str::is_empty)
+            && root.query().is_none_or(str::is_empty)
+            && root.fragment().is_none_or(str::is_empty),
+        "invalid HTTP directory root"
+    );
+    Ok(root)
+}
 impl HttpDirectory {
     pub fn new(host: &str, username: &str, password: &str) -> Result<Self> {
-        ensure!(
-            !host.chars().any(char::is_control) && !host.contains('\\') && raw_path_safe(host),
-            "invalid HTTP directory root"
-        );
-        let root = Url::parse(host)?;
-        ensure!(
-            matches!(root.scheme(), "http" | "https")
-                && root.host_str().is_some()
-                && root.username().is_empty()
-                && root.password().is_none_or(str::is_empty)
-                && root.query().is_none_or(str::is_empty)
-                && root.fragment().is_none_or(str::is_empty),
-            "invalid HTTP directory root"
-        );
+        let root = root_url(host)?;
         let segments = segments(&root).context("invalid directory root")?;
         let authorization = if username.is_empty() && password.is_empty() {
             None

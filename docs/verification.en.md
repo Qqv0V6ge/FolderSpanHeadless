@@ -58,4 +58,14 @@ The shared suite also exercised real HTTP directory peers against both the pinne
 
 An isolated agent-browser session exercised the fixed JS login/onboarding, host directory listing, Unicode file creation and rename, with disk verification; [screenshot](screenshot-files.png). Delete and complete share/MCP/device/network/authorization/Wasm browser flows remain outstanding, so task 4.3 stays open. The browser, both test runtimes and private temporary state were cleaned up; the sealed Web artifact was not changed.
 
-The aggregate network task remains open: only HTTP directory is connected; other protocols and full NFS v3/v4 parity remain required.
+The aggregate network task remains open: this stage connected HTTP directory; other protocols and full NFS v3/v4 parity remain required.
+
+## WebDAV and license packaging stage
+
+Executed in the same selected Linux directory. Added WebDAV, bounded network uploads, five WebDAV integration tests and path/header/XML regressions. All 53 Rust tests, formatting and strict Clippy pass. Coverage includes Basic/Digest/Token, custom authorization overrides, XML/date defaults, Unicode/custom separators, Overwrite:T for COPY/rename and F for move, bounded 2 MiB streams, independent transfers, length failures, redirect rejection, download release and backpressured upload cancellation.
+
+tools/webdav_conformance.py is called by the shared platform suite. It passed against both the pinned standard JVM and Rust release for three authentication modes, Unicode metadata/path encoding, directory/file operations, COPY/MOVE, downloads and Basic/Token uploads. Both observed hosts preserve & in path segments, now asserted as a pinned behavior. A separate Rust test verifies Digest uploads: a read-only PROPFIND obtains the challenge before writing; writes are never replayed after authentication or uncertain server failures. This does not claim JVM streaming-write replay acceptance.
+
+XML is bounded to 8 MiB and 200000 nodes, with external entities rejected. Streaming Digest negotiates auth, rejecting auth-int-only or non-ASCII challenges safely. Additional real-server compatibility remains outstanding; the aggregate network task stays open.
+
+License packaging now pins the target, Cargo.lock SHA-256 and every license file hash, rejecting stale, modified or extra files. The selectors 0.41.0 crate omits its standalone license; the bundle includes Mozilla's original MPL 2.0, original source notice and source download/revision links. Four Python artifact-tool regressions pass. Dependency changes require license recollection.

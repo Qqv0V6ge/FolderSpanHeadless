@@ -425,6 +425,8 @@ def run(base, secret):
     cancellation_and_capacity(base, secret)
     resource_capacity(base, secret)
     http_directory(base, secret)
+    from webdav_conformance import webdav
+    webdav(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)

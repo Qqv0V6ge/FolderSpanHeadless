@@ -2,13 +2,17 @@ use crate::{
     http_directory::HttpDirectory,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
     session::Session,
+    webdav::WebDav,
     wire::BODY_LIMIT,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
-use tokio::sync::{Mutex as AsyncMutex, mpsc};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroize;
 
@@ -20,9 +24,9 @@ struct Config {
     username: String,
     password: String,
     #[serde(default, rename = "pathSeparator")]
-    _separator: String,
+    separator: String,
     #[serde(default, rename = "extras")]
-    _extras: Value,
+    extras: Value,
 }
 impl Drop for Config {
     fn drop(&mut self) {
@@ -45,11 +49,11 @@ struct PathInput {
     #[serde(default)]
     reference: Option<Value>,
     #[serde(default, rename = "newPath")]
-    _new_path: String,
+    new_path: String,
     #[serde(default, rename = "newReference")]
     _new_reference: Option<Value>,
     #[serde(default, rename = "isDirectory")]
-    _is_directory: bool,
+    is_directory: bool,
 }
 fn unknown_size() -> i64 {
     -1
@@ -68,8 +72,65 @@ pub struct Entry {
     pub is_symbolic_link_known: bool,
     pub reference: Option<Value>,
 }
+#[derive(Clone)]
+enum Client {
+    Http(HttpDirectory),
+    WebDav(WebDav),
+}
+impl Client {
+    fn writable(&self) -> bool {
+        matches!(self, Self::WebDav(_))
+    }
+    fn transfer(&self) -> Result<Self> {
+        Ok(match self {
+            Self::Http(c) => Self::Http(c.transfer()?),
+            Self::WebDav(c) => Self::WebDav(c.transfer()?),
+        })
+    }
+    async fn list(&self, path: &str) -> Result<Vec<Entry>> {
+        match self {
+            Self::Http(c) => c.list(path).await,
+            Self::WebDav(c) => c.list(path).await,
+        }
+    }
+    async fn download(
+        &self,
+        path: &str,
+        size: i64,
+        output: &mpsc::Sender<DownloadPart>,
+    ) -> Result<()> {
+        match self {
+            Self::Http(c) => c.download(path, size, output).await,
+            Self::WebDav(c) => c.download(path, size, output).await,
+        }
+    }
+    async fn mutate(
+        &self,
+        operation: &str,
+        path: &str,
+        destination: &str,
+        directory: bool,
+    ) -> Result<bool> {
+        match self {
+            Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
+            Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
+        }
+    }
+    async fn upload(
+        &self,
+        path: &str,
+        size: i64,
+        input: mpsc::Receiver<Vec<u8>>,
+        consumed: Arc<AtomicU64>,
+    ) -> Result<bool> {
+        match self {
+            Self::WebDav(c) => c.upload(path, size, input, consumed).await,
+            Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
+        }
+    }
+}
 struct Network {
-    client: HttpDirectory,
+    client: Client,
     cancel: CancellationToken,
 }
 impl Network {
@@ -85,8 +146,18 @@ struct Download {
     output: AsyncMutex<mpsc::Receiver<DownloadPart>>,
     cancel: CancellationToken,
 }
-fn capabilities() -> Value {
-    json!({"read":true,"write":false,"delete":false,"rename":false,"sync":true})
+struct Upload {
+    input: AsyncMutex<UploadInput>,
+    result: watch::Receiver<Option<bool>>,
+    cancel: CancellationToken,
+    size: i64,
+}
+struct UploadInput {
+    sender: Option<mpsc::Sender<Vec<u8>>>,
+    accepted: u64,
+}
+fn capabilities(writable: bool) -> Value {
+    json!({"read":true,"write":writable,"delete":writable,"rename":writable,"sync":true})
 }
 pub async fn handle(
     method: &str,
@@ -106,18 +177,44 @@ pub async fn handle(
             (1..=128).contains(&input.callback_id.len()),
             "invalid network callback"
         );
-        if input.config.protocol != "HttpDirectory" {
-            return Ok(Reply::error(
-                501,
-                "not_implemented",
-                "storage protocol is not implemented",
-            ));
-        }
-        let client = HttpDirectory::new(
-            &input.config.host,
-            &input.config.username,
-            &input.config.password,
-        )?;
+        ensure!(
+            [
+                "FTP",
+                "SFTP",
+                "SMB",
+                "WebDav",
+                "S3",
+                "HttpDirectory",
+                "NFS",
+                "GoogleDrive",
+                "Dropbox",
+                "Nextcloud",
+                "Seafile"
+            ]
+            .contains(&input.config.protocol.as_str()),
+            "unknown storage protocol"
+        );
+        let client = match input.config.protocol.as_str() {
+            "HttpDirectory" => Client::Http(HttpDirectory::new(
+                &input.config.host,
+                &input.config.username,
+                &input.config.password,
+            )?),
+            "WebDav" => Client::WebDav(WebDav::new(
+                &input.config.host,
+                &input.config.username,
+                &input.config.password,
+                &input.config.separator,
+                &input.config.extras,
+            )?),
+            _ => {
+                return Ok(Reply::error(
+                    501,
+                    "not_implemented",
+                    "storage protocol is not implemented",
+                ));
+            }
+        };
         let cancel = CancellationToken::new();
         let close = cancel.clone();
         let id = session.own_with_close(Network { client, cancel }, move || close.cancel())?;
@@ -151,6 +248,53 @@ pub async fn handle(
             .insert("x-folderspan-size".into(), total.to_string());
         return Ok(reply);
     }
+    if matches!(method, "PUT" | "POST") && operation == "/uploads" {
+        let transfer =
+            session.resource::<Upload>(query.get("handle").context("transfer handle required")?)?;
+        ensure!(
+            !transfer.cancel.is_cancelled(),
+            ResourceUnavailable("network transfer closed")
+        );
+        let mut input = transfer.input.lock().await;
+        if method == "PUT" {
+            ensure!(
+                transfer.result.borrow().is_none(),
+                ResourceUnavailable("network upload finished")
+            );
+            let next = input
+                .accepted
+                .checked_add(body.len() as u64)
+                .context("upload size overflow")?;
+            if transfer.size >= 0 && next > transfer.size as u64 {
+                transfer.cancel.cancel();
+                input.sender.take();
+                return Err(PlatformFailure.into());
+            }
+            let sender = input
+                .sender
+                .as_ref()
+                .context(ResourceUnavailable("network upload finished"))?;
+            tokio::select! {
+                _ = transfer.cancel.cancelled() => return Err(ResourceUnavailable("network transfer closed").into()),
+                result = sender.send(body) => result.map_err(|_| PlatformFailure)?,
+            }
+            input.accepted = next;
+            return Ok(Reply::json(true));
+        }
+        input.sender.take();
+        if transfer.size >= 0 && input.accepted != transfer.size as u64 {
+            transfer.cancel.cancel();
+            return Err(PlatformFailure.into());
+        }
+        drop(input);
+        let mut result = transfer.result.clone();
+        let finished = tokio::select! {
+            _ = transfer.cancel.cancelled() => return Err(ResourceUnavailable("network transfer closed").into()),
+            result = result.wait_for(Option::is_some) => *result.map_err(|_| PlatformFailure)?,
+        };
+        ensure!(finished == Some(true), PlatformFailure);
+        return Ok(Reply::json(true));
+    }
     if method != "POST" {
         return Ok(Reply::error(404, "not_found", "unknown network operation"));
     }
@@ -161,7 +305,7 @@ pub async fn handle(
         ResourceUnavailable("network connection closed")
     );
     if operation == "/capabilities" {
-        return Ok(Reply::json(capabilities()));
+        return Ok(Reply::json(capabilities(network.client.writable())));
     }
     if matches!(
         operation,
@@ -173,8 +317,61 @@ pub async fn handle(
             | "/move"
             | "/copy"
             | "/upload"
-    ) {
+    ) && !network.client.writable()
+    {
         return Err(ResourceUnavailable("storage operation is not permitted").into());
+    }
+    if operation == "/upload" {
+        let client = network.client.transfer()?;
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let (sender, receiver) = mpsc::channel(1);
+        let (result, finished) = watch::channel(None);
+        let (start, started) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            if started.await.is_err() {
+                return;
+            }
+            let consumed = Arc::new(AtomicU64::new(0));
+            let outcome = tokio::select! {
+                _ = stop.cancelled() => false,
+                result = client.upload(&input.path, input.size, receiver, consumed.clone()) =>
+                    result.unwrap_or(false) && consumed.load(Ordering::Acquire) == input.size as u64,
+            };
+            result.send_replace(Some(outcome));
+        });
+        let close = cancel.clone();
+        let id = session.own_with_wait(
+            Upload {
+                input: AsyncMutex::new(UploadInput {
+                    sender: Some(sender),
+                    accepted: 0,
+                }),
+                result: finished,
+                cancel,
+                size: input.size,
+            },
+            move || close.cancel(),
+            task,
+        )?;
+        let _ = start.send(());
+        return Ok(Reply::json(json!({"id":id})));
+    }
+    if matches!(
+        operation,
+        "/mkdir"
+            | "/create"
+            | "/delete"
+            | "/delete-empty-directory"
+            | "/rename"
+            | "/move"
+            | "/copy"
+    ) {
+        let result = tokio::select! {
+            _ = network.cancel.cancelled() => return Err(ResourceUnavailable("network connection closed").into()),
+            result = network.client.mutate(operation, &input.path, &input.new_path, input.is_directory) => result?,
+        };
+        return Ok(Reply::json(result));
     }
     if operation == "/download" {
         let client = network.client.transfer()?;
@@ -212,10 +409,14 @@ pub async fn handle(
             Ok(Reply::json(json!({"id":id})))
         }
         "/stat" => {
-            let (parent, name) = input
-                .path
+            let normalized = match &network.client {
+                Client::WebDav(client) => client.normalize(&input.path)?,
+                Client::Http(_) => input.path.clone(),
+            };
+            let (parent, name) = normalized
+                .trim_end_matches('/')
                 .rsplit_once('/')
-                .unwrap_or(("/", input.path.as_str()));
+                .unwrap_or(("/", normalized.as_str()));
             let entries = network
                 .list(if parent.is_empty() { "/" } else { parent })
                 .await?;
