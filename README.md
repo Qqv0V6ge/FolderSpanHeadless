@@ -6,7 +6,7 @@
 
 解压便携包后运行 `./folderspan-headless-rust`（Windows 为 `folderspan-headless-rust.exe`）。便携包无需 Cargo 或 Java；下面的构建、验证和打包命令均用于源码仓库。
 
-已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。另已接通出站 HTTP 及证书固定、分享/MCP/设备监听、UDP、设备 TLS/帧传输、直接文件与 FSAR v2 归档传输。网络盘现已接通 HTTP 目录、WebDAV（Basic/Digest/Token）及 FTP/FTPS（主动/被动、路径编码和有界读写）、SFTP v3（密钥审批、known_hosts、私钥认证与路径检查）、S3（SigV4、目录标记、流式/分片上传和服务器复制）、SMB 2/3（签名、服务器复制和逐级重解析点检查）及 NFS v3/v4.0（原生 RPC/XDR、续租与稳定写入校验）。另已接通 Nextcloud 登录轮询与 Seafile 账号/资料库令牌授权，凭据保存在宿主私有目录，普通版保留官方授权的 Pro 限制；Nextcloud 另已接通带文件 ID 校验的基础文件操作。当前实测平台为 Linux x64；其余网络协议、云盘、存储高级功能、内容加密及完整 Web/跨语言/跨平台验收仍未完成，不可直接替换生产 JVM 宿主。
+已实现 HTTP/HTTPS 与 WS/WSS 同端口服务、v1 管理协议、独立凭据/会话/资源、本地文件操作、流式 Zstd、独立 RSA/TLS 身份。另已接通出站 HTTP 及证书固定、分享/MCP/设备监听、UDP、设备 TLS/帧传输、直接文件与 FSAR v2 归档传输。网络盘现已接通 HTTP 目录、WebDAV（Basic/Digest/Token）及 FTP/FTPS（主动/被动、路径编码和有界读写）、SFTP v3（密钥审批、known_hosts、私钥认证与路径检查）、S3（SigV4、目录标记、流式/分片上传和服务器复制）、SMB 2/3（签名、服务器复制和逐级重解析点检查）及 NFS v3/v4.0（原生 RPC/XDR、续租与稳定写入校验）。另已接通 Nextcloud 登录轮询与 Seafile 账号/资料库令牌授权，凭据以 AES-256-GCM 保存在宿主私有目录，普通版保留官方授权的 Pro 限制；Nextcloud 另已接通带文件 ID 校验的基础文件操作，Seafile 已接通账号/资料库令牌下的基础文件操作。当前实测平台为 Linux x64；其余网络协议、云盘、存储高级功能、内容加密及完整 Web/跨语言/跨平台验收仍未完成，不可直接替换生产 JVM 宿主。
 
 ```sh
 cargo build --release --locked
@@ -14,6 +14,8 @@ target/release/folderspan-headless-rust --web-root /path/to/matching-web
 # 离线轮换管理密钥
 target/release/folderspan-headless-rust --reset-web-ui-key
 ```
+
+账号库 storage-accounts.json 现为认证加密信封；主密钥在同目录的受限文件 storage-account-key.bin。备份需一并保管，这不提供硬件保护。旧 Rust 预览的有效明文库会原地升级，不读取 JVM 状态。
 
 支持 `--data-dir`、`--web-root`、`--port`（默认 12043）。初次运行及轮换时仅显示一次管理密钥，磁盘只保存其哈希。TLS 使用独立持久化自签名证书。默认数据目录为系统本地数据目录下的 `FolderSpanHeadlessRust`，不读取/迁移 JVM 设置；同时锁定 JVM 的 instance.lock 保留互斥语义。
 

@@ -5,6 +5,7 @@ use crate::{
     nfs::Nfs,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
     s3::S3,
+    seafile::Seafile,
     session::Session,
     sftp::Sftp,
     smb::Smb,
@@ -76,6 +77,32 @@ struct PathInput {
     #[serde(default, rename = "isDirectory")]
     is_directory: bool,
 }
+fn validate_reference(value: Option<&Value>) -> Result<()> {
+    let Some(value) = value else { return Ok(()) };
+    ensure!(value.is_object(), "invalid storage reference");
+    for key in ["id", "parentId", "ancestorId", "ancestorPath"] {
+        ensure!(
+            value.get(key).is_none_or(Value::is_string),
+            "invalid storage reference"
+        );
+    }
+    if let Some(content) = value.get("content").filter(|v| !v.is_null()) {
+        ensure!(
+            content.is_object()
+                && ["vaultId", "entryId"]
+                    .iter()
+                    .all(|k| content.get(*k).is_some_and(Value::is_string)),
+            "invalid content reference"
+        );
+        for key in ["revisionId", "ordinaryPath"] {
+            ensure!(
+                content.get(key).is_none_or(Value::is_string),
+                "invalid content reference"
+            );
+        }
+    }
+    Ok(())
+}
 fn unknown_size() -> i64 {
     -1
 }
@@ -95,6 +122,7 @@ pub struct Entry {
 }
 #[derive(Clone)]
 enum Client {
+    Seafile(Seafile),
     Nextcloud(Nextcloud),
     OfficialCloud,
     Sftp(Sftp),
@@ -109,6 +137,7 @@ impl Client {
     fn writable(&self) -> bool {
         match self {
             Self::Nextcloud(c) => c.writable(),
+            Self::Seafile(c) => c.writable(),
             Self::OfficialCloud | Self::Http(_) => false,
             _ => true,
         }
@@ -116,6 +145,7 @@ impl Client {
     fn capabilities(&self) -> Value {
         match self {
             Self::Nextcloud(c) => c.capabilities(),
+            Self::Seafile(c) => c.capabilities(),
             Self::OfficialCloud => {
                 json!({"read":false,"write":false,"delete":false,"rename":false,"sync":true})
             }
@@ -125,6 +155,7 @@ impl Client {
     fn transfer(&self) -> Result<Self> {
         Ok(match self {
             Self::Nextcloud(c) => Self::Nextcloud(c.clone()),
+            Self::Seafile(c) => Self::Seafile(c.clone()),
             Self::OfficialCloud => Self::OfficialCloud,
             Self::Http(c) => Self::Http(c.transfer()?),
             Self::S3(c) => Self::S3(c.transfer()?),
@@ -138,6 +169,7 @@ impl Client {
     async fn list(&self, path: &str, reference: Option<&Value>) -> Result<Vec<Entry>> {
         match self {
             Self::Nextcloud(c) => c.list(path, reference).await,
+            Self::Seafile(c) => c.list(path).await,
             Self::OfficialCloud => Err(ResourceUnavailable(
                 "Official storage authorization is available only in the Pro edition",
             )
@@ -162,6 +194,7 @@ impl Client {
         let operation = async {
             match self {
                 Self::Nextcloud(c) => c.download(path, size, output, reference).await,
+                Self::Seafile(c) => c.download(path, size, output).await,
                 Self::OfficialCloud => Err(ResourceUnavailable(
                     "Official storage authorization is available only in the Pro edition",
                 )
@@ -194,6 +227,7 @@ impl Client {
         new_reference: Option<&Value>,
     ) -> Result<bool> {
         match self {
+            Self::Seafile(c) => c.mutate(operation, path, destination, directory).await,
             Self::Nextcloud(c) => {
                 c.mutate(
                     operation,
@@ -230,6 +264,7 @@ impl Client {
         let operation = async {
             match self {
                 Self::Nextcloud(c) => c.upload(path, size, input, consumed, reference).await,
+                Self::Seafile(c) => c.upload(path, size, input, consumed).await,
                 Self::OfficialCloud => Err(ResourceUnavailable(
                     "Official storage authorization is available only in the Pro edition",
                 )
@@ -303,7 +338,7 @@ pub async fn handle(
         body.zeroize();
         let input = parsed?;
         ensure!(
-            (1..=128).contains(&input.callback_id.len()),
+            (1..=128).contains(&input.callback_id.encode_utf16().count()),
             "invalid network callback"
         );
         ensure!(
@@ -327,6 +362,13 @@ pub async fn handle(
             "Nextcloud" => Client::Nextcloud(Nextcloud::new(
                 &input.config.host,
                 &input.config.separator,
+                &input.config.extras,
+                store
+                    .context(ResourceUnavailable("storage account service unavailable"))?
+                    .clone(),
+            )?),
+            "Seafile" => Client::Seafile(Seafile::new(
+                &input.config.host,
                 &input.config.extras,
                 store
                     .context(ResourceUnavailable("storage account service unavailable"))?
@@ -469,6 +511,8 @@ pub async fn handle(
         return Ok(Reply::error(404, "not_found", "unknown network operation"));
     }
     let input: PathInput = serde_json::from_slice(&body)?;
+    validate_reference(input.reference.as_ref())?;
+    validate_reference(input.new_reference.as_ref())?;
     let network = session.resource::<Network>(&input.handle)?;
     ensure!(
         !network.cancel.is_cancelled(),
@@ -607,6 +651,11 @@ pub async fn handle(
             Ok(Reply::json(json!({"id":id})))
         }
         "/stat" => {
+            if let Client::Seafile(c) = &network.client {
+                return Ok(Reply::json(
+                    c.stat(&input.path, input.reference.as_ref()).await?,
+                ));
+            }
             if let Client::Nextcloud(c) = &network.client {
                 return Ok(Reply::json(
                     c.stat(&input.path, input.reference.as_ref()).await?,

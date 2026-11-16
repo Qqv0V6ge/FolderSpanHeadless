@@ -41,3 +41,8 @@ pub mod nfs;
 pub mod storage_accounts;
 
 pub mod nextcloud;
+
+pub mod seafile;
+mod storage_http;
+
+mod account_cipher;

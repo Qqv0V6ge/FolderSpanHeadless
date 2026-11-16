@@ -1,4 +1,5 @@
 use crate::{
+    account_cipher::{AccountCipher, MAGIC, OVERHEAD},
     config::{private_directory, random_id, write_private},
     http_directory::client,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
@@ -99,6 +100,7 @@ impl Default for State {
 }
 pub struct Storage {
     path: PathBuf,
+    cipher: AccountCipher,
     state: Mutex<State>,
     client: Client,
     pending: Arc<Semaphore>,
@@ -203,38 +205,63 @@ impl Storage {
     pub fn load(directory: &Path) -> Result<Arc<Self>> {
         private_directory(directory)?;
         let path = directory.join("storage-accounts.json");
-        let state = match std::fs::symlink_metadata(&path) {
+        let existing = match std::fs::symlink_metadata(&path) {
             Ok(meta) => {
                 ensure!(
                     meta.is_file()
                         && !meta.file_type().is_symlink()
-                        && meta.len() <= STATE_LIMIT as u64,
+                        && meta.len() <= (STATE_LIMIT + OVERHEAD) as u64,
                     "invalid private storage account file"
                 );
                 let bytes = Zeroizing::new(std::fs::read(&path)?);
                 ensure!(
-                    bytes.len() <= STATE_LIMIT,
+                    bytes.len() <= STATE_LIMIT + OVERHEAD,
                     "storage account file exceeds limit"
                 );
-                let state: State = serde_json::from_slice(&bytes)
-                    .context("stored storage accounts require authorization")?;
-                ensure!(state.version == 1, "unsupported storage account state");
-                for (id, value) in &state.accounts {
-                    account_id(id)?;
-                    ensure!(*id == value.id, "invalid stored storage account");
-                }
-                state
+                Some(bytes)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
-        Ok(Arc::new(Self {
+        let encrypted = existing.as_ref().is_some_and(|b| b.starts_with(MAGIC));
+        let parse = |bytes: &[u8]| -> Result<State> {
+            ensure!(
+                bytes.len() <= STATE_LIMIT,
+                "storage account state exceeds limit"
+            );
+            let state: State = serde_json::from_slice(bytes)
+                .map_err(|_| anyhow::anyhow!("stored storage accounts require authorization"))?;
+            ensure!(state.version == 1, "unsupported storage account state");
+            for (id, value) in &state.accounts {
+                account_id(id)?;
+                ensure!(*id == value.id, "invalid stored storage account");
+            }
+            Ok(state)
+        };
+        // Only this project's valid plaintext preview format is upgraded; JVM settings are never read.
+        let plaintext = if !encrypted {
+            existing.as_ref().map(|b| parse(b)).transpose()?
+        } else {
+            None
+        };
+        let cipher = AccountCipher::load(directory, !encrypted)?;
+        let state = if encrypted {
+            parse(&cipher.open(existing.as_ref().unwrap())?)?
+        } else {
+            plaintext.unwrap_or_default()
+        };
+        let store = Arc::new(Self {
             path,
+            cipher,
             state: Mutex::new(state),
             client: client()?,
             pending: Arc::new(Semaphore::new(32)),
             cleanup: Mutex::new(Vec::new()),
-        }))
+        });
+        if existing.is_some() && !encrypted {
+            store.save(&store.state.lock().unwrap())?;
+        }
+        Ok(store)
     }
     pub async fn finish_cleanup(&self) {
         loop {
@@ -253,7 +280,8 @@ impl Storage {
             bytes.len() <= STATE_LIMIT,
             ResourceUnavailable("storage account state exceeds limit")
         );
-        write_private(&self.path, &bytes).map_err(|_| PlatformFailure)?;
+        let encrypted = self.cipher.seal(bytes)?;
+        write_private(&self.path, &encrypted).map_err(|_| PlatformFailure)?;
         Ok(())
     }
     pub fn accounts(&self) -> Vec<Value> {
@@ -879,6 +907,42 @@ mod tests {
         assert!(
             scoped_login_url("https://cloud.test/nc", "https://user@cloud.test/nc/poll").is_err()
         );
+    }
+    #[test]
+    fn plaintext_preview_state_is_upgraded_without_losing_credentials_and_ciphertext_fails_closed()
+    {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = State::default();
+        let c = credential();
+        let id = c.id.clone();
+        state.accounts.insert(id.clone(), c);
+        let path = root.path().join("storage-accounts.json");
+        std::fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+        let store = Storage::load(root.path()).unwrap();
+        assert_eq!(store.metadata(&id).unwrap().access_token, "private-access");
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC));
+        assert!(!bytes.windows(14).any(|v| v == b"private-access"));
+        drop(store);
+        assert_eq!(
+            Storage::load(root.path())
+                .unwrap()
+                .metadata(&id)
+                .unwrap()
+                .access_token,
+            "private-access"
+        );
+        let mut altered = bytes.clone();
+        *altered.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, &altered).unwrap();
+        assert!(Storage::load(root.path()).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), altered);
+        std::fs::write(&path, &bytes).unwrap();
+        let key = root.path().join("storage-account-key.bin");
+        std::fs::remove_file(&key).unwrap();
+        assert!(Storage::load(root.path()).is_err());
+        assert!(!key.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
     #[tokio::test]
     async fn expired_authorizations_release_the_global_slot_and_session_handle() {

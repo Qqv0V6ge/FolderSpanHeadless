@@ -6,6 +6,9 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+LIB_A = "00000000-0000-0000-0000-000000000001"
+LIB_B = "00000000-0000-0000-0000-000000000002"
+
 @contextlib.contextmanager
 def peer(extra=None):
     state = {"mode": "normal", "starts": 0, "polls": {}, "revokes": 0, "completedRevokes": 0, "users": 0, "forbidden": 0, "failures": []}
@@ -118,15 +121,17 @@ def peer(extra=None):
                 assert self.headers.get("Authorization") == "Bearer private-seafile"
                 if path.path.endswith("/info/"):
                     return self.send(200, {"email": "alice@example.test"})
-                return self.send(200, [{"id": "libA", "name": "Documents", "permission": "rw"},
-                                       {"id": "libB", "name": "Shared", "permission": "r"}])
+                return self.send(200, [{"id": LIB_A, "name": "Documents", "permission": "rw"},
+                                       {"id": LIB_B, "name": "Shared", "permission": "r"}])
             if path.path in ["/repo/api/v2.1/via-repo-token/repo-info/", "/repo/api/v2.1/via-repo-token/dir/"]:
                 token = self.headers.get("Authorization")
                 assert token in ["Bearer private-repo-rw", "Bearer private-repo-ro"]
                 if path.path.endswith("/dir/"):
+                    if extra is not None and extra(self, path, data, state, base):
+                        return
                     assert urllib.parse.parse_qs(path.query)["path"] == ["/"]
                     return self.send(200, {"user_perm": "rw" if token.endswith("-rw") else "r", "dirent_list": []})
-                return self.send(200, {"repo_id": "libA", "repo_name": "Documents"})
+                return self.send(200, {"repo_id": LIB_A, "repo_name": "Documents"})
             if extra is not None and extra(self, path, data, state, base):
                 return
             self.send(404, {})

@@ -1,6 +1,6 @@
 """Shared ordinary-edition account authorization checks; no real account is used."""
 import json
-from storage_peer import peer
+from storage_peer import peer, LIB_A, LIB_B
 
 def storage(base, secret, runtime_type):
     with peer() as (server, state, _):
@@ -79,15 +79,15 @@ def storage(base, secret, runtime_type):
             accounts.add(seafile["id"])
             assert "private-" not in json.dumps(seafile)
             libraries = call("libraries", {"id": seafile["id"]})
-            assert [(lib["id"], lib.get("readOnly", False)) for lib in libraries] == [("libA", False), ("libB", True)]
+            assert [(lib["id"], lib.get("readOnly", False)) for lib in libraries] == [(LIB_A, False), (LIB_B, True)]
             call("seafile", {"server": server + "/repo", "token": "private-repo-rw",
                             "repoToken": True, "libraryId": "wrong"}, status=400)
             for token, read_only in [("private-repo-rw", False), ("private-repo-ro", True)]:
                 repo = call("seafile", {"server": server + "/repo", "token": token, "repoToken": True})
                 accounts.add(repo["id"])
-                assert repo["libraryId"] == "libA" and repo.get("readOnly", False) == read_only
+                assert repo["libraryId"] == LIB_A and repo.get("readOnly", False) == read_only
                 library = call("libraries", {"id": repo["id"]})
-                assert len(library) == 1 and library[0]["id"] == "libA" and library[0].get("readOnly", False) == read_only
+                assert len(library) == 1 and library[0]["id"] == LIB_A and library[0].get("readOnly", False) == read_only
             call("seafile", {"server": server + "/repo", "token": "private-repo-rw",
                             "repoToken": True, "replaceAccountId": seafile["id"]}, status=409)
             call("start", {"protocol": "Nextcloud", "server": server + "/nc", "permissions": ["SHARING"]}, status=400)
