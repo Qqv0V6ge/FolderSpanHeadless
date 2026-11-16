@@ -2,6 +2,7 @@ use crate::{
     ftp::Ftp,
     http_directory::HttpDirectory,
     reply::{PlatformFailure, Reply, ResourceUnavailable},
+    s3::S3,
     session::Session,
     sftp::Sftp,
     webdav::WebDav,
@@ -33,6 +34,13 @@ struct Config {
 impl Drop for Config {
     fn drop(&mut self) {
         self.password.zeroize();
+        if let Some(Value::String(token)) = self
+            .extras
+            .get_mut("s3")
+            .and_then(|v| v.get_mut("sessionToken"))
+        {
+            token.zeroize();
+        }
         if let Some(Value::String(key)) = self
             .extras
             .get_mut("sftp")
@@ -84,6 +92,7 @@ pub struct Entry {
 #[derive(Clone)]
 enum Client {
     Sftp(Sftp),
+    S3(S3),
     Ftp(Ftp),
     Http(HttpDirectory),
     WebDav(WebDav),
@@ -95,6 +104,7 @@ impl Client {
     fn transfer(&self) -> Result<Self> {
         Ok(match self {
             Self::Http(c) => Self::Http(c.transfer()?),
+            Self::S3(c) => Self::S3(c.transfer()?),
             Self::Ftp(c) => Self::Ftp(c.clone()),
             Self::Sftp(c) => Self::Sftp(c.clone()),
             Self::WebDav(c) => Self::WebDav(c.transfer()?),
@@ -103,6 +113,7 @@ impl Client {
     async fn list(&self, path: &str) -> Result<Vec<Entry>> {
         match self {
             Self::Http(c) => c.list(path).await,
+            Self::S3(c) => c.list(path).await,
             Self::Ftp(c) => c.list(path).await,
             Self::Sftp(c) => c.list(path).await,
             Self::WebDav(c) => c.list(path).await,
@@ -116,6 +127,7 @@ impl Client {
     ) -> Result<()> {
         match self {
             Self::Http(c) => c.download(path, size, output).await,
+            Self::S3(c) => c.download(path, size, output).await,
             Self::Ftp(c) => c.download(path, size, output).await,
             Self::Sftp(c) => c.download(path, size, output).await,
             Self::WebDav(c) => c.download(path, size, output).await,
@@ -130,6 +142,7 @@ impl Client {
     ) -> Result<bool> {
         match self {
             Self::WebDav(c) => c.mutate(operation, path, destination, directory).await,
+            Self::S3(c) => c.mutate(operation, path, destination, directory).await,
             Self::Ftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Sftp(c) => c.mutate(operation, path, destination, directory).await,
             Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
@@ -141,12 +154,26 @@ impl Client {
         size: i64,
         input: mpsc::Receiver<Vec<u8>>,
         consumed: Arc<AtomicU64>,
+        cancel: &CancellationToken,
     ) -> Result<bool> {
-        match self {
-            Self::WebDav(c) => c.upload(path, size, input, consumed).await,
-            Self::Ftp(c) => c.upload(path, size, input, consumed).await,
-            Self::Sftp(c) => c.upload(path, size, input, consumed).await,
-            Self::Http(_) => Err(ResourceUnavailable("storage operation is not permitted").into()),
+        let operation = async {
+            match self {
+                Self::S3(c) => c.upload(path, size, input, consumed, cancel).await,
+                Self::WebDav(c) => c.upload(path, size, input, consumed).await,
+                Self::Ftp(c) => c.upload(path, size, input, consumed).await,
+                Self::Sftp(c) => c.upload(path, size, input, consumed).await,
+                Self::Http(_) => {
+                    Err(ResourceUnavailable("storage operation is not permitted").into())
+                }
+            }
+        };
+        if matches!(self, Self::S3(_)) {
+            operation.await
+        } else {
+            tokio::select! {
+                _ = cancel.cancelled() => Err(ResourceUnavailable("network transfer closed").into()),
+                result = operation => result,
+            }
         }
     }
 }
@@ -218,6 +245,13 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = match input.config.protocol.as_str() {
+            "S3" => Client::S3(S3::new(
+                &input.config.host,
+                &input.config.username,
+                &input.config.password,
+                &input.config.separator,
+                &input.config.extras,
+            )?),
             "SFTP" => Client::Sftp(Sftp::new(
                 &input.config.host,
                 &input.config.username,
@@ -373,10 +407,9 @@ pub async fn handle(
                 return;
             }
             let consumed = Arc::new(AtomicU64::new(0));
-            let outcome = tokio::select! {
-                _ = stop.cancelled() => Err(ResourceUnavailable("network transfer closed").into()),
-                result = client.upload(&input.path, input.size, receiver, consumed.clone()) => result,
-            };
+            let outcome = client
+                .upload(&input.path, input.size, receiver, consumed.clone(), &stop)
+                .await;
             let reply = match outcome {
                 Ok(true)
                     if input.size < 0 || consumed.load(Ordering::Acquire) == input.size as u64 =>
@@ -391,7 +424,7 @@ pub async fn handle(
             result.send_replace(Some(Arc::new(reply)));
         });
         let close = cancel.clone();
-        let id = session.own_with_wait(
+        let id = session.own_with_cleanup(
             Upload {
                 input: AsyncMutex::new(UploadInput {
                     sender: Some(sender),

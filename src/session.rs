@@ -29,11 +29,14 @@ struct Resource {
     value: Arc<dyn Any + Send + Sync>,
     close: Option<Box<dyn FnOnce() + Send + Sync>>,
     wait: Option<tokio::task::JoinHandle<()>>,
+    abort_task: bool,
 }
 impl Resource {
     fn shutdown(&mut self) -> Option<tokio::task::JoinHandle<()>> {
-        if let Some(task) = &self.wait {
-            task.abort();
+        if self.abort_task {
+            if let Some(task) = &self.wait {
+                task.abort();
+            }
         }
         if let Some(close) = self.close.take() {
             close();
@@ -131,7 +134,7 @@ impl Session {
         value: T,
         close: impl FnOnce() + Send + Sync + 'static,
     ) -> Result<String> {
-        self.insert_resource(value, close, None)
+        self.insert_resource(value, close, None, true)
     }
     pub fn own_with_wait<T: Any + Send + Sync>(
         &self,
@@ -139,18 +142,29 @@ impl Session {
         close: impl FnOnce() + Send + Sync + 'static,
         task: tokio::task::JoinHandle<()>,
     ) -> Result<String> {
-        self.insert_resource(value, close, Some(task))
+        self.insert_resource(value, close, Some(task), true)
+    }
+    /// The close callback must wake the task, which completes its bounded cleanup before returning.
+    pub fn own_with_cleanup<T: Any + Send + Sync>(
+        &self,
+        value: T,
+        close: impl FnOnce() + Send + Sync + 'static,
+        task: tokio::task::JoinHandle<()>,
+    ) -> Result<String> {
+        self.insert_resource(value, close, Some(task), false)
     }
     fn insert_resource<T: Any + Send + Sync>(
         &self,
         value: T,
         close: impl FnOnce() + Send + Sync + 'static,
         wait: Option<tokio::task::JoinHandle<()>>,
+        abort_task: bool,
     ) -> Result<String> {
         let resource = Resource {
             value: Arc::new(value),
             close: Some(Box::new(close)),
             wait,
+            abort_task,
         };
         let mut inner = self.inner.lock().unwrap();
         ensure!(

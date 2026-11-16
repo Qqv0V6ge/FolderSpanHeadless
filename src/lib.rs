@@ -11,6 +11,7 @@ pub mod listeners;
 pub mod networks;
 pub mod outbound_http;
 pub mod reply;
+pub mod s3;
 pub mod security;
 pub mod server;
 pub mod session;

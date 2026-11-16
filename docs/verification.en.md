@@ -99,3 +99,21 @@ tools/sftp_conformance.py passed on pinned standard JVM and Rust release with ex
 This is v3 groundwork: other SFTP versions, certificate known_hosts entries and real-server combinations remain outstanding. Revoked/unsupported trust entries fail closed without falling back to browser approval. SMB/S3/NFS v3/v4 and the remaining overall plan are incomplete.
 
 Missing dependency license texts are pinned by version and bound to Cargo.lock archive checksums/VCS hints/dirty flags. Russh-util 0.52.0 has a dirty VCS hint; its published archive checksum identifies actual source, without claiming Git identity. Apache-2.0 text follows its package declaration. Five artifact-tool regressions cover changed dirty flags, archives and license text.
+
+## S3 stage
+
+Implemented on the same selected Linux host/directory. S3 reuses locked reqwest, HMAC/SHA-256, chrono and XML dependencies. SigV4, explicit session tokens, path/virtual-host addressing and endpoint base paths are implemented. Paths trim leading/trailing whitespace as the pinned implementation does; trailing-space object-name preservation is not claimed. Virtual-host URL/header construction has unit coverage; the shared network peer uses path addressing.
+
+Connected directory markers, ListObjectsV2/cursors, 128-entry platform pages, metadata, create/delete/empty-directory removal, CopyObject and rename/move. Directory rename copies every source before deleting any; partial copy failures retain sources and copied results. Move rejects existing/descendant destinations. Segment encoding preserves Unicode and special characters. Repeated cursors map to 409, malformed listings/lengths to 400, and server failures to 500.
+
+XML is bounded to 8 MiB/200000 nodes, total names to 64 MiB, entries to 500000 and cursors to 64 KiB without repetition. Recursive writes additionally reject unsafe or out-of-prefix server keys. Requests disable redirects, proxies and automatic retries.
+
+Known-length uploads switch to multipart at 16 MiB, normally use 8 MiB parts and at most 10000 parts. The native reader consumes at most 64 KiB from a single-slot channel without whole-part buffers, and waits for browser EOF/length confirmation before completion. Copy responses reject embedded errors; multipart completion requires successful XML and a nonempty ETag, also rejecting [S3 errors embedded in HTTP 200](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html). This completion check is deliberately stricter than the pinned JVM's status-only check.
+
+Upload resource shutdown signals cancellation and awaits bounded task cleanup; other existing resources retain their abort policy. Cancelled/failed multipart operations attempt AbortMultipartUpload for at most ten seconds, without deleting or replaying uncertain object writes. An initiation response lost before obtaining its upload ID cannot be actively aborted; real services still need orphan-upload lifecycle rules.
+
+The path/XML/cursor/addressing unit check and three integration groups pass; all 72 Rust tests pass with the JDK-specific test ignored by default. Coverage includes 2 MiB streams, three-part 16 MiB + 17-byte uploads, independent transfer lifetime, failed parts, embedded completion errors, uncertain committed writes, cancellation after all declared bytes but before EOF, out-of-prefix listings and no replay. Formatting, strict Clippy, five Python artifact checks and strict OpenSpec validation pass.
+
+tools/s3_conformance.py is called by the shared platform suite and passed against both the pinned standard JVM and Rust release. An independent stdlib peer validates actual SigV4/HMAC, tokens, canonical Host/path/query, 300-entry pagination, markers, Unicode/special characters, copy/move/conflicts, copy-before-delete, streams, multipart byte lengths/ETags/hashes and uncertain failures without retry. Temporary hosts/peers were cleaned up, with no production accounts or sealed Web changes.
+
+Real S3 services, ranges/persistent resume and advanced storage remain outstanding, as do SMB/NFS and the rest of the approved plan. Aggregate task 3.4 stays open and Linux packages remain previews.
