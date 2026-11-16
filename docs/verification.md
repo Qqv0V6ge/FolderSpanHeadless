@@ -166,3 +166,18 @@ tests/networks_nfs.rs 显式专项已通过 v3 与 v4.0，覆盖 300 项分页�
 podman build -t localhost/folderspan-headless-rust-nfs-test:debian13 -f tools/nfs-test.Dockerfile tools
 cargo test --test networks_nfs --locked -- --ignored --nocapture
 ```
+
+
+## 云盘账号授权阶段
+
+仍在 Linux 主开发机相同目录实施。新增 storage/accounts、start/poll/cancel、seafile、libraries、remove 平台接口与进程级账号库；Nextcloud Login Flow v2 与 Seafile 账号/资料库令牌使用已有 HTTP 客户端，不新增 Cargo 依赖。普通版 Google Drive/Dropbox 官方授权在发送请求前返回 409，保留 Pro 安装 broker 的边界，没有把 Pro 源码、生产端点或凭据带入分发。云盘文件操作和 Pro 完整授权仍待完成，不勾选 3.5。
+
+账号库位于独立 data-dir/storage-accounts.json，格式版本 1，原子替换；Unix 目录 0700/文件 0600。读取拒绝符号链接、超限、损坏或不支持的格式，不默默清空旧账号。库上限 32 MiB；网络授权 JSON 上限 1 MiB，资料库列表 8 MiB/500000 项。接口仅返回账号元数据；访问令牌、应用密码、轮询令牌均不返回浏览器。密码/令牌所持有的值与序列化缓存清零，不声明底层 HTTP 库和操作系统中的所有副本均可清零。跨平台权限另行验收。
+
+Nextcloud 配置规范化，登录/轮询 URL 限同源且位于配置实例路径下，不自动跟随重定向或重试写入。授权最多 32 个，20 分钟过期，句柄绑定管理会话；取消、过期、成功或资源拒收释放槽位。取得应用密码后先请求 OCS 用户身份，再安装账号；失败或请求中断限时 3 秒尝试撤销，取消不会安装账号。清理任务被跟踪，正常退出先等待管理操作停止，再等待已启动的有界撤销。远端不可用或进程被强制结束时不能保证撤销成功。
+
+重新授权必须保持 provider、providerAccountId 和规范化 server；Seafile 资料库令牌还绑定实际 repo_id，只读权限来自服务端。安装/重授权和移除更新授权代次，给后续内容解锁失效提供依据；存储失败不改内存快照。移除 Nextcloud 账号先持久删除本地凭据再撤销；远端拒绝时保留本地删除结果并按固定 JVM 返回 409，不把失败当成凭据仍有效。
+
+4 项 Rust 授权/私有存储回归通过，覆盖持久化恢复、权限、身份/资料库隔离、写入失败原子性、过期、管理请求取消与应用密码回收。完整 Rust 默认回归为 84 项通过，严格 Clippy 与格式检查通过。tools/storage_conformance.py 使用仅 loopback 的独立标准库对端，两端共用套件在固定普通版 JVM 和 Rust release 通过：元数据无秘密、跨会话/失效句柄、身份变化拒绝、重新授权 ID 保留、错误实例 URL/重定向/超限/无效 JSON、撤销失败、资料库/只读状态及 32 授权容量和回收。未知句柄按固定源为 400，已知但类型错误为 409。对端账号全部是合成测试值，不访问真实账号；临时进程与状态均清理。
+
+共用探针已接入 tools/platform_conformance.py；固定 Web 与 Pro 未改动。总体仍为开发预览，内容加密、高级存储、云盘文件操作、跨平台与整体浏览器验收继续执行。

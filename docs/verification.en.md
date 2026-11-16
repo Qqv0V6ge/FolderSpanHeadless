@@ -164,3 +164,18 @@ Strict Clippy, formatting and the complete Rust suite passed; JDK/Samba/Ganesha 
 podman build -t localhost/folderspan-headless-rust-nfs-test:debian13 -f tools/nfs-test.Dockerfile tools
 cargo test --test networks_nfs --locked -- --ignored --nocapture
 ```
+
+
+## Cloud account authorization stage
+
+Implemented on the same Linux host. Added storage accounts/start/poll/cancel/seafile/libraries/remove routes, Nextcloud Login Flow v2 and Seafile account/repository-token authorization using existing HTTP dependencies. Ordinary-edition Google Drive/Dropbox authorization returns 409 before network I/O. No broker, production endpoint, credential or Pro source is installed/distributed. Cloud file operations and the Pro authorization flow remain outstanding; task 3.5 is not checked off.
+
+Version-1 state lives in data-dir/storage-accounts.json and uses atomic replacement, Unix directory mode 0700/file mode 0600. Symlink, oversized, malformed and unsupported state fails closed without clearing existing accounts. State is bounded to 32 MiB; authorization JSON to 1 MiB and library responses to 8 MiB/500000 entries. Browser responses contain metadata only. Owned credential values and serialization buffers are zeroed; no claim is made about every HTTP-library/OS copy. Platform permissions still require hardware validation.
+
+Nextcloud login/poll URLs must stay on the configured origin and within its instance path. There are no redirects or write retries. At most 32 authorizations exist for 20 minutes, scoped to their management session. Cancellation, expiry, success or rejected resource ownership releases capacity. App passwords are checked against OCS identity before installation; failures/cancellation attempt revocation for up to three seconds without installing an account. Cleanup tasks are tracked, and orderly shutdown waits for stopped management operations and started bounded revocations. Unavailable peers or forced process termination can prevent revocation.
+
+Reauthorization preserves provider, provider account ID and canonical server. Seafile repository tokens are bound to actual repo_id and server read-only permission. Install/reauthorize/remove retires the authorization generation for later content-unlock invalidation. Failed persistence leaves memory unchanged. Nextcloud removal persists local deletion first; remote revocation rejection preserves deletion and returns pinned JVM status 409.
+
+Four Rust account/state regressions cover restore/private permissions, account/server/library isolation, atomic failures, expiry and password recovery after request cancellation. The complete default Rust suite has 84 passing tests; strict Clippy and formatting passed. Shared storage_conformance probes passed on pinned ordinary JVM and Rust release with an independent loopback standard-library peer: secret-free metadata, session/retired handles, identity/reauthorization checks, URL boundaries, no redirects, response limits, invalid JSON, revocation failure, library/read-only binding, 32 authorizations and recovered capacity. Missing handles are 400; known handles with the wrong resource type are 409. All credentials are synthetic; temporary runtimes/state are cleaned.
+
+The shared probe is integrated into platform_conformance.py. Pinned Web/Pro sources remain unchanged. Cloud file I/O, advanced storage, content encryption, platform behavior and complete browser acceptance remain in progress; the host remains a development preview.

@@ -37,3 +37,5 @@ mod nfs_common;
 mod nfs4;
 
 pub mod nfs;
+
+pub mod storage_accounts;

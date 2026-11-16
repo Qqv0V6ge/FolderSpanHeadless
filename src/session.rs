@@ -180,6 +180,11 @@ impl Session {
         Ok(id)
     }
     pub fn resource<T: Any + Send + Sync>(&self, id: &str) -> Result<Arc<T>> {
+        self.resource_value(id)?
+            .downcast()
+            .map_err(|_| anyhow::anyhow!("unknown session resource"))
+    }
+    pub(crate) fn resource_value(&self, id: &str) -> Result<Arc<dyn Any + Send + Sync>> {
         let i = self.inner.lock().unwrap();
         ensure!(
             !self.cancel.is_cancelled(),
@@ -188,7 +193,6 @@ impl Session {
         i.resources
             .get(id)
             .map(|r| r.value.clone())
-            .and_then(|r| r.downcast().ok())
             .ok_or_else(|| anyhow::anyhow!("unknown session resource"))
     }
     pub fn release(&self, id: &str) {

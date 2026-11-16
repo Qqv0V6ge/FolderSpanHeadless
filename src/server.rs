@@ -49,6 +49,7 @@ pub struct App {
     pub policy: SecurityPolicy,
     pub files: Arc<FilePolicy>,
     pub identity: crate::tls::Identity,
+    pub storage: Arc<crate::storage_accounts::Storage>,
     socket_slots: Arc<tokio::sync::Semaphore>,
     credentials: Credentials,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
@@ -72,8 +73,10 @@ impl App {
         let jvm = crate::config::canonical_path(&jvm).unwrap_or(jvm);
         let private = vec![config.data_dir.clone(), jvm];
         let identity = crate::tls::Identity::load(&config.data_dir)?;
+        let storage = crate::storage_accounts::Storage::load(&config.data_dir)?;
         Ok(Arc::new(Self {
             identity,
+            storage,
             socket_slots: Arc::new(tokio::sync::Semaphore::new(256)),
             files: Arc::new(FilePolicy { private }),
             config,
@@ -129,7 +132,13 @@ impl App {
             .collect::<Vec<_>>();
         for session in sessions {
             session.close_wait().await;
+            let _ = timeout(
+                Duration::from_secs(5),
+                session.operations.acquire_many(REQUEST_LIMIT as u32),
+            )
+            .await;
         }
+        self.storage.finish_cleanup().await;
     }
     pub async fn operation(
         &self,
@@ -166,6 +175,13 @@ impl App {
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
                 result=crate::networks::handle(method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if path.starts_with("/api/web-ui/platform/storage/") {
+            let _permit = permit;
+            return tokio::select! {
+                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
+                result=crate::storage_accounts::handle(method,path,body,&session,&self.storage)=>result.unwrap_or_else(Reply::from_error),
             };
         }
         if path.starts_with("/api/web-ui/platform/devices/") {

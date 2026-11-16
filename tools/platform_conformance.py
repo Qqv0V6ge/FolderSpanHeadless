@@ -438,6 +438,8 @@ def run(base, secret):
     smb(base, secret, Runtime)
     from nfs_conformance import nfs
     nfs(base, secret, Runtime)
+    from storage_conformance import storage
+    storage(base, secret, Runtime)
     disconnect_cleanup(base, secret)
     event_overflow(base, secret)
     oversized_packet(base, secret)
