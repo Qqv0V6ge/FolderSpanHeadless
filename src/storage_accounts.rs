@@ -86,6 +86,8 @@ impl Credential {
 #[serde(deny_unknown_fields)]
 struct State {
     version: u32,
+    #[serde(default)]
+    upload_owner: String,
     accounts: BTreeMap<String, Credential>,
     generations: BTreeMap<String, String>,
 }
@@ -93,6 +95,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             version: 1,
+            upload_owner: String::new(),
             accounts: BTreeMap::new(),
             generations: BTreeMap::new(),
         }
@@ -262,6 +265,29 @@ impl Storage {
             store.save(&store.state.lock().unwrap())?;
         }
         Ok(store)
+    }
+    pub(crate) fn upload_owner(&self) -> Result<String> {
+        let mut state = self.state.lock().unwrap();
+        if state.upload_owner.is_empty() {
+            let mut next = state.clone();
+            let id = hex::encode(rand::random::<[u8; 16]>());
+            next.upload_owner = format!(
+                "{}-{}-{}-{}-{}",
+                &id[..8],
+                &id[8..12],
+                &id[12..16],
+                &id[16..20],
+                &id[20..]
+            );
+            self.save(&next)?;
+            *state = next;
+        }
+        Ok(state.upload_owner.clone())
+    }
+    pub(crate) fn track_cleanup(&self, task: tokio::task::JoinHandle<()>) {
+        let mut tasks = self.cleanup.lock().unwrap();
+        tasks.retain(|t| !t.is_finished());
+        tasks.push(task);
     }
     pub async fn finish_cleanup(&self) {
         loop {
@@ -1012,5 +1038,34 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+}
+
+#[cfg(test)]
+mod upload_owner_tests {
+    use super::*;
+    #[test]
+    fn upload_owner_is_private_stable_state_and_atomic_on_failed_write() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Storage::load(directory.path()).unwrap();
+        let owner = store.upload_owner().unwrap();
+        assert_eq!(owner.len(), 36);
+        assert_eq!(store.upload_owner().unwrap(), owner);
+        let bytes = std::fs::read(directory.path().join("storage-accounts.json")).unwrap();
+        assert!(bytes.starts_with(MAGIC));
+        assert!(!bytes.windows(owner.len()).any(|b| b == owner.as_bytes()));
+        drop(store);
+        assert_eq!(
+            Storage::load(directory.path())
+                .unwrap()
+                .upload_owner()
+                .unwrap(),
+            owner
+        );
+        let broken = tempfile::tempdir().unwrap();
+        let store = Storage::load(broken.path()).unwrap();
+        std::fs::create_dir(broken.path().join("storage-accounts.json")).unwrap();
+        assert!(store.upload_owner().is_err());
+        assert!(store.state.lock().unwrap().upload_owner.is_empty());
     }
 }

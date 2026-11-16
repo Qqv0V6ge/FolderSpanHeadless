@@ -873,7 +873,18 @@ mod tests {
                 .unwrap();
         let listing = temp.path().join("listing");
         std::fs::create_dir(&listing).unwrap();
-        std::fs::write(listing.join(std::ffi::OsString::from_vec(vec![255])), b"x").unwrap();
+        let created = std::fs::write(listing.join(std::ffi::OsString::from_vec(vec![255])), b"x");
+        #[cfg(target_os = "macos")]
+        if created
+            .as_ref()
+            .err()
+            .is_some_and(|e| e.raw_os_error() == Some(libc::EILSEQ))
+        {
+            // APFS rejects this fixture before the directory iterator can observe it.
+            assert_eq!(std::fs::read_dir(&listing).unwrap().count(), 0);
+            return;
+        }
+        created.unwrap();
         let session = Session::new(temp.path()).unwrap();
         let policy = FilePolicy { private: vec![] };
         let opened = policy

@@ -1,3 +1,4 @@
+mod advanced;
 use crate::{
     http_directory::client,
     networks::{DownloadPart, Entry, safe_segment},
@@ -19,6 +20,8 @@ const PROPFIND: &str = r#"<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.o
 #[serde(default, rename_all = "camelCase")]
 struct Options {
     account_id: String,
+    connection_id: String,
+    library_id: String,
     root_id: String,
     read_only: bool,
 }
@@ -94,6 +97,7 @@ pub(crate) struct Metadata {
     pub directory: bool,
     pub size: i64,
     pub modified: i64,
+    pub permissions: String,
 }
 impl Nextcloud {
     pub fn new(host: &str, separator: &str, extras: &Value, store: Arc<Storage>) -> Result<Self> {
@@ -248,6 +252,7 @@ impl Nextcloud {
             directory,
             size,
             modified,
+            permissions: property(&props, "permissions").unwrap_or("").into(),
         })
     }
     pub(crate) async fn validate_container(&self, path: &str, r: Option<&Value>) -> Result<()> {

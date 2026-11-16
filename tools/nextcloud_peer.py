@@ -11,7 +11,7 @@ from storage_peer import peer as accounts_peer
 DATA = bytes(range(256)) * 8192 + b"tail"
 
 @contextlib.contextmanager
-def peer():
+def peer(extra=None):
     tree = {}
     counter = [1000]
     counts = {"writes": 0, "reads": 0, "mutations": 0}
@@ -31,6 +31,8 @@ def peer():
     def dav(handler, parsed, body, state, base):
         if parsed.path == "/control/tree":
             return handler.send(200, {"nodes": {key: {k:v for k,v in value.items() if k != "data"} for key,value in tree.items()}, **counts}) or True
+        if extra is not None and extra(handler, parsed, body, state, base, tree, counts):
+            return True
         prefix = "/nc/remote.php/dav/files/alice-uid"
         if not parsed.path.startswith(prefix):
             return False
@@ -55,7 +57,7 @@ def peer():
             name = key.rsplit("/", 1)[1] or "/"
             return (f"<d:response><d:href>{html.escape(href)}</d:href>"
                     "<d:propstat><d:prop><oc:fileid>999999</oc:fileid></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
-                    f"<d:propstat><d:prop><oc:fileid>{identifier}</oc:fileid><oc:permissions>RW</oc:permissions>"
+                    f"<d:propstat><d:prop><oc:fileid>{identifier}</oc:fileid><oc:permissions>{state.get('permissions', 'RW')}</oc:permissions>"
                     f"<d:displayname>{html.escape(name)}</d:displayname><d:resourcetype>{props}</d:resourcetype>"
                     f"<d:getcontentlength>{len(item['data'])}</d:getcontentlength>"
                     "<d:getlastmodified>Wed, 01 Jan 2020 00:00:00 GMT</d:getlastmodified>"

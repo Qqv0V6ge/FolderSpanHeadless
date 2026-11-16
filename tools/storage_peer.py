@@ -26,14 +26,16 @@ def peer(extra=None):
             for k, v in (headers or {}).items():
                 if k.lower() != "content-type":
                     self.send_header(k, v)
-            self.end_headers()
             try:
+                self.end_headers()
                 self.wfile.write(data)
-            except (BrokenPipeError, ConnectionResetError):
+            except ConnectionError:
                 pass
         def checked(self):
             try:
                 self.route()
+            except ConnectionError:
+                self.close_connection = True
             except BaseException as error:
                 state["failures"].append(type(error).__name__ + ": fixture assertion")
                 self.send(500, {"error": "fixture assertion"})

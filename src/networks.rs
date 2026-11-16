@@ -1,3 +1,4 @@
+pub(crate) mod advanced;
 use crate::{
     ftp::Ftp,
     http_directory::HttpDirectory,
@@ -35,6 +36,55 @@ struct Config {
     separator: String,
     #[serde(default, rename = "extras")]
     extras: Value,
+}
+impl Config {
+    fn identity(&self) -> String {
+        let cloud = &self.extras["cloud"];
+        let text = |v: &Value| v.as_str().unwrap_or("").to_owned();
+        let connection = text(&cloud["connectionId"]);
+        if ["Nextcloud", "Seafile", "GoogleDrive", "Dropbox"].contains(&self.protocol.as_str())
+            && !connection.trim().is_empty()
+        {
+            return format!("network:{}:{}", self.protocol, connection);
+        }
+        let suffix = match self.protocol.as_str() {
+            "SMB" => text(&self.extras["smb"]["share"]),
+            "S3" => text(&self.extras["s3"]["bucket"]),
+            "NFS" => {
+                let n = &self.extras["nfs"];
+                let groups = n["groups"]
+                    .as_array()
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(Value::as_i64)
+                            .map(|n| n.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{}:{}:{}:{}:{}",
+                    n["version"].as_i64().unwrap_or(4),
+                    n["exportPath"].as_str().unwrap_or("/"),
+                    n["uid"].as_i64().unwrap_or(0),
+                    n["gid"].as_i64().unwrap_or(0),
+                    groups
+                )
+            }
+            _ => String::new(),
+        };
+        format!(
+            "network:{}:{}:{}{}",
+            self.protocol,
+            self.host,
+            self.username,
+            if suffix.trim().is_empty() {
+                String::new()
+            } else {
+                format!(":{suffix}")
+            }
+        )
+    }
 }
 impl Drop for Config {
     fn drop(&mut self) {
@@ -291,6 +341,7 @@ impl Client {
     }
 }
 struct Network {
+    identity: String,
     client: Client,
     cancel: CancellationToken,
 }
@@ -333,6 +384,9 @@ pub async fn handle(
         .strip_prefix("/api/web-ui/platform/networks")
         .context("invalid network route")?;
     let query = crate::wire::query(query);
+    if let Some(operation) = operation.strip_prefix("/advanced/") {
+        return advanced::handle(store, method, operation, &query, &body, session).await;
+    }
     if method == "POST" && operation.is_empty() {
         let parsed = serde_json::from_slice::<Open>(&body);
         body.zeroize();
@@ -427,7 +481,14 @@ pub async fn handle(
         };
         let cancel = CancellationToken::new();
         let close = cancel.clone();
-        let id = session.own_with_close(Network { client, cancel }, move || close.cancel())?;
+        let id = session.own_with_close(
+            Network {
+                identity: input.config.identity(),
+                client,
+                cancel,
+            },
+            move || close.cancel(),
+        )?;
         return Ok(Reply::json(json!({"id":id})));
     }
     if method == "GET" && operation == "/directories" {

@@ -442,6 +442,8 @@ def run(base, secret):
     storage(base, secret, Runtime)
     from nextcloud_conformance import nextcloud
     nextcloud(base, secret, Runtime)
+    from advanced_conformance import nextcloud_advanced
+    nextcloud_advanced(base, secret, Runtime)
     from seafile_conformance import seafile
     seafile(base, secret, Runtime)
     disconnect_cleanup(base, secret)

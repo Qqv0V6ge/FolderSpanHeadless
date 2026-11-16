@@ -7,7 +7,6 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::StreamExt;
 use reqwest::{Client, Method};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -301,81 +300,14 @@ impl Seafile {
             )
             .await?;
         let target = self.transfer_url(link.as_str().context("invalid Seafile transfer URL")?)?;
-        let mut current = target.clone();
-        let mut seen = HashSet::new();
-        for _ in 0..6 {
-            ensure!(
-                seen.insert(current.to_string()),
-                ResourceUnavailable("Storage redirect cycle")
-            );
-            let response = self
-                .client
-                .get(current.clone())
-                .header("Accept-Encoding", "identity")
-                .send()
-                .await
-                .map_err(|_| PlatformFailure)?;
-            if [301, 302, 303, 307, 308].contains(&response.status().as_u16()) {
-                let next = current.join(
-                    response
-                        .headers()
-                        .get("location")
-                        .context(ResourceUnavailable("Storage redirect has no destination"))?
-                        .to_str()?,
-                )?;
-                ensure!(
-                    next.origin() == target.origin()
-                        && next.username().is_empty()
-                        && next.password().is_none_or(str::is_empty),
-                    ResourceUnavailable("Storage redirect leaves the allowed origin or root")
-                );
-                current = next;
-                continue;
-            }
-            ensure!(
-                response.status().is_success(),
-                ResourceUnavailable("Storage download failed")
-            );
-            let expected = response
-                .content_length()
-                .map(i64::try_from)
-                .transpose()?
-                .unwrap_or(if size >= 0 { size } else { -1 });
-            ensure!(
-                size < 0 || expected < 0 || size == expected,
-                ResourceUnavailable("Storage file size changed")
-            );
-            let mut received = 0i64;
-            let mut body = response.bytes_stream();
-            while let Some(part) = body.next().await {
-                let part = part.map_err(|_| PlatformFailure)?;
-                for bytes in part.chunks(65536) {
-                    ensure!(
-                        expected < 0 || bytes.len() as i64 <= expected - received,
-                        ResourceUnavailable("Storage download length exceeded")
-                    );
-                    output
-                        .send(Ok((bytes.to_vec(), expected)))
-                        .await
-                        .map_err(|_| PlatformFailure)?;
-                    received = received
-                        .checked_add(bytes.len() as i64)
-                        .context(PlatformFailure)?;
-                }
-            }
-            ensure!(
-                expected < 0 || received == expected,
-                ResourceUnavailable("Storage download ended early")
-            );
-            if received == 0 {
-                output
-                    .send(Ok((vec![], 0)))
-                    .await
-                    .map_err(|_| PlatformFailure)?;
-            }
-            return Ok(());
-        }
-        Err(ResourceUnavailable("Too many storage redirects").into())
+        crate::storage_http::read_file(
+            &self.client,
+            target,
+            size,
+            reqwest::header::HeaderMap::new(),
+            output,
+        )
+        .await
     }
     pub async fn upload(
         &self,
