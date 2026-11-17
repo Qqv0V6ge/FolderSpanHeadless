@@ -287,3 +287,13 @@ Google 使用 256 KiB 对齐的 resumable PUT 与 Range 确认；Dropbox 使用 
 tools/cloud_parity.py 在固定 JVM/Rust × 两家云盘四组合均通过：分页/修订绑定、保留/确认/目录差异、根外拒绝、恢复后内容与校验、分享/邀请/重复、owner/连接/角色撤销保护、错误新权限回滚、既有/未知 ID 不撤销、回滚失败及删除仍可见冲突；并继续覆盖基础 I/O、续传和进程重启恢复。日志为 .cache/shared-cloud-sharing-initial.log。新增默认历史/分享/Unicode 收件人回归通过；全部默认回归、普通/Pro 严格 Clippy 和 release 构建通过（.cache/test-cloud-advanced-all.log、clippy-cloud-advanced.log、clippy-cloud-advanced-pro.log、build-cloud-advanced.log）。
 
 任务 3.6 完成实现及受控契约验证。真实服务和所有浏览器/平台闭环仍在总验收中跟踪。文件内容加密尚未完成，3.7 保持未完成。
+
+## 2026-11-17 内容加密格式层
+
+设备仍为 fedora Linux x64，目录 /home/webb/FolderSpanProjects/FolderSpanHeadlessRust。本阶段只实现格式层，没有勾选 3.7。FSPANENC v1 按 1 MiB 分块，验证作用域、文件密钥、帧序号/长度、终止帧和 EOF；解密只写 0600 临时文件，全部认证并检查取消后才同目录原子替换目标。错误、截断、篡改、乱序、尾随数据、读失败和取消均保留旧目标并回收临时文件。
+
+同时实现 FSPANKEY v1、FSPANCAT v2 分类锚点和 FSPANVLT v1 密码位置封装，精确保留 PBKDF2-SHA256 600000 次、AES-256-GCM、HMAC 域、大小及密码 UTF-16 长度规则。直接使用锁文件已有的 ring/tempfile；没有升级包版本。生产许可证清单刷新为 373 包。临时/状态文件复用统一私有权限入口；Windows 入口以当前用户 SID 建立受保护 DACL，后续在 Windows 实机复验。
+
+python3 tools/content_crypto_parity.py --java-home /home/webb/.jdks/corretto-17.0.20.1 通过固定 JVM 与 Rust 两个方向的四种格式检查，以及上游独立 Node v1/v2 向量。JVM 外部测试桥调用未修改的固定 core-jvm.jar；Rust 桥只编入测试，默认忽略且需明确环境开关。包含空文件、整块、多块、Unicode/emoji/NUL 密码及失败时不发布。日志 .cache/shared-content-crypto-initial.log。
+
+全量 cargo test --locked 为 117 项通过；另新增私有路径类型/权限回归通过。cargo fmt、严格 Clippy、Python 编译和 git diff --check 通过。证据 .cache/test-content-crypto-all.log、test-private-permissions.log、clippy-content-crypto-final.log。密码位置发现/初始化、认证历史、逻辑视图、Web 路由、暂存身份与不确定写恢复尚未接通，不能据此宣布内容加密可用。当前 Web 契约使用位置密码，旧恢复文件 Web 接口保持不可用；旧格式只用于互通原语。

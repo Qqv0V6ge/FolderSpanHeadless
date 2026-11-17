@@ -48,3 +48,7 @@ mod storage_http;
 mod account_cipher;
 
 pub mod cloud;
+
+pub mod content_crypto;
+#[cfg(windows)]
+mod private_windows;

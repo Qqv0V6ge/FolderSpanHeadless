@@ -64,15 +64,29 @@ pub fn random_id(bytes: usize) -> String {
 }
 pub fn private_directory(path: &Path) -> Result<()> {
     fs::create_dir_all(path)?;
+    restrict_private(path, true)
+}
+pub fn restrict_private(path: &Path, directory: bool) -> Result<()> {
+    let meta = fs::symlink_metadata(path)?;
     anyhow::ensure!(
-        !fs::symlink_metadata(path)?.file_type().is_symlink(),
-        "private directory cannot be a symlink"
+        !meta.file_type().is_symlink()
+            && if directory {
+                meta.is_dir()
+            } else {
+                meta.is_file()
+            },
+        "private path type changed"
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        fs::set_permissions(
+            path,
+            fs::Permissions::from_mode(if directory { 0o700 } else { 0o600 }),
+        )?;
     }
+    #[cfg(windows)]
+    crate::private_windows::restrict(path, directory)?;
     Ok(())
 }
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -86,6 +100,7 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let result = (|| -> Result<()> {
         let mut f = options.open(&temp)?;
+        restrict_private(&temp, false)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -169,6 +184,32 @@ pub fn canonical_path(path: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_paths_require_ordinary_types_and_owner_permissions() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("private");
+        private_directory(&directory).unwrap();
+        let path = directory.join("secret");
+        write_private(&path, b"secret").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"secret");
+        assert!(restrict_private(&directory, false).is_err());
+        assert!(restrict_private(&path, true).is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+            assert_eq!(
+                fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            let alias = root.path().join("alias");
+            symlink(&path, &alias).unwrap();
+            assert!(restrict_private(&alias, false).is_err());
+        }
+    }
     #[test]
     fn credential_survives_and_rotates() {
         let d = tempfile::tempdir_in(crate::config::canonical_path(&std::env::temp_dir()).unwrap())

@@ -19,11 +19,7 @@ impl AccountCipher {
                     meta.is_file() && !meta.file_type().is_symlink() && meta.len() == 32,
                     "invalid storage account encryption key"
                 );
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-                }
+                crate::config::restrict_private(&path, false)?;
                 let bytes = Zeroizing::new(std::fs::read(&path)?);
                 Zeroizing::new(
                     bytes
