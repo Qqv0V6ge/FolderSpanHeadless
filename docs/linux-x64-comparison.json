@@ -1,8 +1,8 @@
 {
   "version": 1,
   "upstreamCommit": "860e821fabaf3504908da39275e65cfb09fe255d",
-  "rustSourceCommit": "968245de21a694baf4b65ab0edd87ec8531d6616",
-  "rustBinarySha256": "e4ef04df0dd666ccc841134e55c7a8ae5119adc8cef2790a2e01a679f0366af7",
+  "rustSourceCommit": "945e039e44703fa38afc956e9408c1c29a0c12e5",
+  "rustBinarySha256": "0df86754013f4ad5f34ee49b77d4bc9364288652280a248c288c8738c2b77f7d",
   "jsTreeSha256": "6978168a7f1106b5194483b14532b9e48fb8ce79ba45fe8549e1dda49b40a0ba",
   "platform": "Linux-7.3.3-300.fc45.x86_64-x86_64-with-glibc2.44",
   "architecture": "x86_64",
@@ -21,7 +21,7 @@
   "distribution": {
     "commonJsBytes": 80696061,
     "rustBinaryBytes": 24568040,
-    "rustPortableArchiveBytes": 25484000,
+    "rustPortableArchiveBytes": 25527029,
     "jvmPackagedImageBytesWithoutWeb": 226815794,
     "jvmArchiveWithSameJsBytes": 187950120,
     "javaRuntimeBundledInJvmComparison": true
@@ -29,202 +29,202 @@
   "samples": {
     "jvm": [
       {
-        "freshStateStartupSeconds": 2.013512519944925,
-        "existingStateStartupSeconds": 1.719647403981071,
-        "idleRssBytes": 217460736,
+        "freshStateStartupSeconds": 2.25105232198257,
+        "existingStateStartupSeconds": 1.7625297410413623,
+        "idleRssBytes": 237891584,
         "loadAverageBefore": [
-          2.81494140625,
-          2.533203125,
-          2.72802734375
+          2.82373046875,
+          3.060546875,
+          3.07666015625
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.7200768110342324,
-        "readMiBPerSecond": 177.7588141133945,
-        "observedTransferRssBytes": 376262656
+        "transferSeconds": 0.7126269270665944,
+        "readMiBPerSecond": 179.61712522832934,
+        "observedTransferRssBytes": 383234048
       },
       {
-        "freshStateStartupSeconds": 1.8640479460009374,
-        "existingStateStartupSeconds": 1.7421976419864222,
-        "idleRssBytes": 226213888,
+        "freshStateStartupSeconds": 2.084866220015101,
+        "existingStateStartupSeconds": 1.762111182906665,
+        "idleRssBytes": 255827968,
         "loadAverageBefore": [
-          2.53564453125,
-          2.48193359375,
-          2.708984375
+          2.837890625,
+          3.05908203125,
+          3.076171875
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.6365347260143608,
-        "readMiBPerSecond": 201.08879338204747,
-        "observedTransferRssBytes": 379731968
+        "transferSeconds": 0.6966705069644377,
+        "readMiBPerSecond": 183.731044619252,
+        "observedTransferRssBytes": 394719232
       },
       {
-        "freshStateStartupSeconds": 1.9617174160084687,
-        "existingStateStartupSeconds": 1.771134232985787,
-        "idleRssBytes": 230641664,
+        "freshStateStartupSeconds": 1.8860826449235901,
+        "existingStateStartupSeconds": 1.7480861470103264,
+        "idleRssBytes": 248434688,
         "loadAverageBefore": [
-          2.6533203125,
-          2.50732421875,
-          2.71630859375
+          2.943359375,
+          3.07373046875,
+          3.0810546875
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.5900896870298311,
-        "readMiBPerSecond": 216.91617869866135,
-        "observedTransferRssBytes": 374001664
+        "transferSeconds": 0.6733546099858359,
+        "readMiBPerSecond": 190.09300315430008,
+        "observedTransferRssBytes": 387751936
       },
       {
-        "freshStateStartupSeconds": 1.9018841609940864,
-        "existingStateStartupSeconds": 1.827190359996166,
-        "idleRssBytes": 235671552,
+        "freshStateStartupSeconds": 1.962529135053046,
+        "existingStateStartupSeconds": 1.7358194380067289,
+        "idleRssBytes": 255057920,
         "loadAverageBefore": [
-          2.55908203125,
-          2.49072265625,
-          2.708984375
+          2.70751953125,
+          3.0224609375,
+          3.064453125
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.6735522079980001,
-        "readMiBPerSecond": 190.03723613415883,
-        "observedTransferRssBytes": 329924608
+        "transferSeconds": 0.5826591069344431,
+        "readMiBPerSecond": 219.68248410884564,
+        "observedTransferRssBytes": 393318400
       },
       {
-        "freshStateStartupSeconds": 1.9096856319811195,
-        "existingStateStartupSeconds": 1.7209388730116189,
-        "idleRssBytes": 248553472,
+        "freshStateStartupSeconds": 1.9321792180417106,
+        "existingStateStartupSeconds": 1.780396061949432,
+        "idleRssBytes": 228048896,
         "loadAverageBefore": [
-          2.43408203125,
-          2.4658203125,
-          2.69970703125
+          2.650390625,
+          3.00537109375,
+          3.05859375
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.6117525349836797,
-        "readMiBPerSecond": 209.23493190496512,
-        "observedTransferRssBytes": 392642560
+        "transferSeconds": 0.6044329390861094,
+        "readMiBPerSecond": 211.76873681559024,
+        "observedTransferRssBytes": 378273792
       }
     ],
     "rust": [
       {
-        "freshStateStartupSeconds": 0.3145756459562108,
-        "existingStateStartupSeconds": 0.006403765990398824,
-        "idleRssBytes": 17117184,
+        "freshStateStartupSeconds": 0.2133406000211835,
+        "existingStateStartupSeconds": 0.012785105034708977,
+        "idleRssBytes": 17092608,
         "loadAverageBefore": [
-          2.66943359375,
-          2.50732421875,
-          2.71826171875
+          2.837890625,
+          3.05908203125,
+          3.076171875
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.19350959901930764,
-        "readMiBPerSecond": 661.4658944501697,
-        "observedTransferRssBytes": 19517440
+        "transferSeconds": 0.18385531497187912,
+        "readMiBPerSecond": 696.1996177242836,
+        "observedTransferRssBytes": 19230720
       },
       {
-        "freshStateStartupSeconds": 0.09023084299406037,
-        "existingStateStartupSeconds": 0.006794770015403628,
-        "idleRssBytes": 17063936,
+        "freshStateStartupSeconds": 0.1651918739080429,
+        "existingStateStartupSeconds": 0.006381302955560386,
+        "idleRssBytes": 17235968,
         "loadAverageBefore": [
-          2.53564453125,
-          2.48193359375,
-          2.708984375
+          2.837890625,
+          3.05908203125,
+          3.076171875
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.06988772301701829,
-        "readMiBPerSecond": 1831.509090213611,
-        "observedTransferRssBytes": 18161664
+        "transferSeconds": 0.08451742597389966,
+        "readMiBPerSecond": 1514.4805763432555,
+        "observedTransferRssBytes": 18546688
       },
       {
-        "freshStateStartupSeconds": 0.10635809600353241,
-        "existingStateStartupSeconds": 0.006629494018852711,
+        "freshStateStartupSeconds": 0.1476609839592129,
+        "existingStateStartupSeconds": 0.0062155339401215315,
+        "idleRssBytes": 17158144,
+        "loadAverageBefore": [
+          2.70751953125,
+          3.0224609375,
+          3.064453125
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.10503608908038586,
+        "readMiBPerSecond": 1218.6287696035547,
+        "observedTransferRssBytes": 19324928
+      },
+      {
+        "freshStateStartupSeconds": 0.19961298303678632,
+        "existingStateStartupSeconds": 0.00645226298365742,
+        "idleRssBytes": 17227776,
+        "loadAverageBefore": [
+          2.70751953125,
+          3.0224609375,
+          3.064453125
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.12061753193847835,
+        "readMiBPerSecond": 1061.2055970875538,
+        "observedTransferRssBytes": 18436096
+      },
+      {
+        "freshStateStartupSeconds": 0.21883236896246672,
+        "existingStateStartupSeconds": 0.006499169976450503,
         "idleRssBytes": 17244160,
         "loadAverageBefore": [
-          2.5205078125,
-          2.48193359375,
-          2.70703125
+          2.7587890625,
+          3.02197265625,
+          3.06396484375
         ],
         "transferBytes": 134217728,
-        "transferSeconds": 0.15802439104299992,
-        "readMiBPerSecond": 810.0015393520484,
-        "observedTransferRssBytes": 19591168
-      },
-      {
-        "freshStateStartupSeconds": 0.11757067800499499,
-        "existingStateStartupSeconds": 0.00704535300610587,
-        "idleRssBytes": 16994304,
-        "loadAverageBefore": [
-          2.5205078125,
-          2.48193359375,
-          2.70703125
-        ],
-        "transferBytes": 134217728,
-        "transferSeconds": 0.18997277499875054,
-        "readMiBPerSecond": 673.7807562206841,
-        "observedTransferRssBytes": 18317312
-      },
-      {
-        "freshStateStartupSeconds": 0.2211214990238659,
-        "existingStateStartupSeconds": 0.006661042047198862,
-        "idleRssBytes": 17043456,
-        "loadAverageBefore": [
-          2.39892578125,
-          2.4580078125,
-          2.69580078125
-        ],
-        "transferBytes": 134217728,
-        "transferSeconds": 0.0947044919594191,
-        "readMiBPerSecond": 1351.5726377039014,
-        "observedTransferRssBytes": 19247104
+        "transferSeconds": 0.14741020207293332,
+        "readMiBPerSecond": 868.3252461499928,
+        "observedTransferRssBytes": 19472384
       }
     ]
   },
   "summary": {
     "jvm": {
       "freshStateStartupSeconds": {
-        "median": 1.9096856319811195,
-        "min": 1.8640479460009374,
-        "max": 2.013512519944925
+        "median": 1.962529135053046,
+        "min": 1.8860826449235901,
+        "max": 2.25105232198257
       },
       "existingStateStartupSeconds": {
-        "median": 1.7421976419864222,
-        "min": 1.719647403981071,
-        "max": 1.827190359996166
+        "median": 1.762111182906665,
+        "min": 1.7358194380067289,
+        "max": 1.780396061949432
       },
       "idleRssBytes": {
-        "median": 230641664,
-        "min": 217460736,
-        "max": 248553472
+        "median": 248434688,
+        "min": 228048896,
+        "max": 255827968
       },
       "observedTransferRssBytes": {
-        "median": 376262656,
-        "min": 329924608,
-        "max": 392642560
+        "median": 387751936,
+        "min": 378273792,
+        "max": 394719232
       },
       "readMiBPerSecond": {
-        "median": 201.08879338204747,
-        "min": 177.7588141133945,
-        "max": 216.91617869866135
+        "median": 190.09300315430008,
+        "min": 179.61712522832934,
+        "max": 219.68248410884564
       }
     },
     "rust": {
       "freshStateStartupSeconds": {
-        "median": 0.11757067800499499,
-        "min": 0.09023084299406037,
-        "max": 0.3145756459562108
+        "median": 0.19961298303678632,
+        "min": 0.1476609839592129,
+        "max": 0.21883236896246672
       },
       "existingStateStartupSeconds": {
-        "median": 0.006661042047198862,
-        "min": 0.006403765990398824,
-        "max": 0.00704535300610587
+        "median": 0.00645226298365742,
+        "min": 0.0062155339401215315,
+        "max": 0.012785105034708977
       },
       "idleRssBytes": {
-        "median": 17063936,
-        "min": 16994304,
+        "median": 17227776,
+        "min": 17092608,
         "max": 17244160
       },
       "observedTransferRssBytes": {
-        "median": 19247104,
-        "min": 18161664,
-        "max": 19591168
+        "median": 19230720,
+        "min": 18436096,
+        "max": 19472384
       },
       "readMiBPerSecond": {
-        "median": 810.0015393520484,
-        "min": 661.4658944501697,
-        "max": 1831.509090213611
+        "median": 1061.2055970875538,
+        "min": 696.1996177242836,
+        "max": 1514.4805763432555
       }
     }
   }

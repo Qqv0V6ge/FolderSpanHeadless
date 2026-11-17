@@ -1,0 +1,76 @@
+{
+  "date": "2026-11-18",
+  "device": "fedora Linux x64",
+  "runtimeRevision": "945e039",
+  "browser": "Chrome for Testing 157.0.8103.38",
+  "upstreamRevision": "860e821fabaf3504908da39275e65cfb09fe255d",
+  "flows": {
+    "js": {
+      "login": true,
+      "onboarding": true,
+      "list": true,
+      "mkdir": true,
+      "rename": true,
+      "delete": true,
+      "createFile": true,
+      "shareDownload": true,
+      "manualShareApproval": true,
+      "shareRejection": true,
+      "mcpAuthentication": true,
+      "mcpReadonlyTools": true,
+      "mcpRangeRead": true,
+      "mcpWriteDenied": true,
+      "mcpTokenDisable": true,
+      "mcpStop": true,
+      "nextcloudAuthorization": true,
+      "nextcloudConnect": true,
+      "nextcloudRootList": true,
+      "nextcloudMkdir": true,
+      "nextcloudDelete": true,
+      "nextcloudRevoke": true,
+      "jvmDeviceTlsApproval": true,
+      "rustToJvmTransfer": true,
+      "jvmToRustTransfer": true
+    },
+    "wasm": {
+      "login": true,
+      "onboarding": true,
+      "list": true,
+      "mkdir": true,
+      "rename": true,
+      "delete": true,
+      "nextcloudAuthorization": true,
+      "nextcloudConnect": true,
+      "nextcloudRootList": true,
+      "nextcloudMkdir": true,
+      "nextcloudDelete": true,
+      "nextcloudRevoke": true,
+      "shareDownload": true,
+      "mcpAuthentication": true,
+      "mcpReadonlyTools": true,
+      "mcpFileRead": true,
+      "mcpTokenDisable": true,
+      "jvmDeviceTlsApproval": true,
+      "jvmToRustTransfer": true,
+      "rustToJvmTransfer": true,
+      "mcpStop": true
+    }
+  },
+  "deviceFileBytes": 8388608,
+  "deviceFileSha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+  "compressionInterop": [
+    "JVM->Rust NONE/Zstd",
+    "Rust->JVM NONE/Zstd"
+  ],
+  "archiveInterop": [
+    "JVM->Rust FSAR v2 NONE/Zstd",
+    "Rust->JVM FSAR v2 NONE/Zstd"
+  ],
+  "scopeNotes": [
+    "Synthetic Nextcloud account and loopback peers; no production credentials.",
+    "JS device transfers initially exercised 968245d; Wasm reran both directions after the 945e039 fix.",
+    "Same-machine peers used different TCP ports and 127.0.0.2; re-add the peer before approving after restart.",
+    "Headless directory-copy browser save picker was cancelled before archive IO; native FSAR interop was tested directly.",
+    "One transient Wasm error page after replacing the running backend was recovered with the existing Restart app action."
+  ]
+}

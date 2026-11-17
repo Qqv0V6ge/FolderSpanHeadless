@@ -1,5 +1,7 @@
 # 阶段验证记录
 
+本文按阶段保留历史记录；早期的“待实现/未验证”描述不代表最终状态。最新结论见文末“2026-11-18 最终受控验收”及当前能力矩阵。
+
 本轮在 Linux 主力开发机 `fedora`、`/home/webb/FolderSpanProjects/FolderSpanHeadlessRust` 执行。宿主为 x86_64，Cargo/Rust 工具链为 1.88.0；单 Cargo 应用，运行时无需 Java。
 
 固定源码来自上游 `860e821fabaf3504908da39275e65cfb09fe255d` 与对应 Pro `84aefe76310da28d92d0b0efe5bb102ff8639536`。外部 Web 使用普通版，未纳入 Pro 源码。构建后逐项复核原始归档中的 **3096 个文件**，内容均未变化。原客户端工作区未修改。
@@ -382,3 +384,40 @@ macOS Mac.lan/M4、/Users/webb/IdeaProjects/FolderSpanHeadlessRust：arm64 和 x
 同机性能原始数据见 linux-x64-comparison.json，工具为 tools/benchmark_hosts.py。在本任务编译完成后交替执行 JVM/Rust 各 5 次，使用相同 JS、私有新/既有状态、loopback HTTP、1 MiB 范围和 128 MiB 暖缓存源；空闲 RSS 在已鉴权 WSS 后采样，传输 RSS 每 10 ms 观察。JVM 使用固定生产 AppImage（含 JDK17 裁剪运行时）及默认堆参数，未以完整 JDK 体积代替实际分发体积。中位数：新状态启动 JVM 1.910s / Rust 0.118s，既有状态 1.742s / 0.0067s，空闲 RSS 220.0 / 16.3 MiB，观察传输 RSS 358.8 / 18.4 MiB，读取 201.1 / 810.0 MiB/s。相同 JS 下所测归档约 179.2 / 24.3 MiB。启动轮询为 5 ms，吞吐存在样本波动；这是本机暖缓存范围读取，不外推到公网、全部协议或真实云服务。
 
 4.2、4.4 完成本阶段验收，进度 21/23。JS/Wasm 完整浏览器流程和总矩阵 4.3/4.5 仍未完成，产品继续标记开发预览。
+
+## 2026-11-18 最终受控验收
+
+运行时源码统一为 `945e039e44703fa38afc956e9408c1c29a0c12e5`。后续提交只包含验收工具、文档和记录；固定普通/Pro 源码未修改，原始清单 3096 个文件再次逐项 SHA-256 相符。各目标结果详见 [platform-acceptance.json](platform-acceptance.json)。
+
+- Linux fedora，`/home/webb/FolderSpanProjects/FolderSpanHeadlessRust`：Rust 1.88，`cargo test --locked --all-targets` 为 132 通过/8 默认忽略；普通版和配置 `FOLDERSPAN_STORAGE_BROKER_URL=https://broker.example.test` 的 Pro 严格 Clippy 通过，格式与 release 通过。
+- 同机 rootless Podman bookworm/ARM64 + QEMU 11.1.3：同一提交离线 locked 全目标测试为 132/8，release 通过；镜像和 runner 配置沿用上一节，源码为 `.cache/arm64-945e039/source`，缓存 target 路径仍含 9d38108。退出码 0，容器已退出。两个 Linux 二进制最高 GLIBC 符号为 2.34。
+- Mac.lan，`/Users/webb/IdeaProjects/FolderSpanHeadlessRust`：arm64 与 x64/Rosetta 的 `cargo test --offline --locked --all-targets --target <target>` 各 131/7；使用原有离线 vendor、单编译作业，两目标 release 和实际 `--help` 均通过，JVM 双向锁专项各 1 通过。作业结果 `.cache/macos-945e039-result.txt` 为 0。
+- DESKTOP-2VFG8ON，`C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust`：`cargo test --offline --locked --all-targets` 为 130/7，JVM 双向锁专项 1 通过；x64/arm64 locked release 使用 `-C target-feature=+crt-static`。两目标 dumpbin 依赖均无动态 CRT，x64 实际 `--help` 通过；结果 `.cache/windows-945e039-result.txt` 为 0。arm64 未运行，沿用用户豁免。
+
+浏览器使用 Linux 主开发机的 Chrome for Testing 157.0.8103.38 和独立 agent-browser 会话；未使用用户真实设备或生产账号。固定 JS 73 文件、Wasm 69 文件，均按 upstream.lock.json 再校验。实际步骤记录为 [browser-acceptance.json](browser-acceptance.json)，[Wasm 设备截图](screenshot-wasm-device.png)来自真实界面：
+
+- JS/Wasm 均完成登录、协议引导、本机列表、中文目录创建/重命名/删除；JS 另验证空文件创建。实际文件系统逐项核对。
+- 两种 Web 均由真实浏览器点击合成 Nextcloud 授权页，再连接受限根目录、读列表、建删目录并移除授权；对端确认共两次撤销且无失败。
+- JS 分享验证自动下载、手工批准和拒绝；Wasm 验证下载。8 MiB 内容逐字节匹配。MCP 验证匿名 401、只读工具及读取、令牌禁用后 401、服务停止；JS 还验证 8 MiB 分段读和写入权限拒绝。
+- JS/Wasm 与固定 JVM 对端均完成双向 8 MiB 文件复制，SHA-256 为 `7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f`。同机对端使用独立 12040/16040/16060 共享端口和 127.0.0.2；对端重启后需先重新添加到设备列表，通知页才能解析待批准设备。
+
+Wasm 实测发现快速原生接收已经完成后，显式 start 才到达，而 Rust 已清除 pending OPEN，导致正确数据被误报失败。新增回归在修复前稳定返回 unknown pending stream、修复后通过。修复仅调整传输终态的启动确认生命周期，保留一次显式确认，重复确认和重置后确认仍拒绝，pending 数量同样有界；18 项设备/监听测试全部通过。修复后 Wasm 两个方向再次实际复制，界面正常完成且内容一致。
+
+另用 `tools/compression_parity.py` 在两个真实宿主间交叉解码 NONE/Zstd，覆盖空、65537 字节和多块。用 `tools/archive_parity.py` 直接调用生产设备监听、TLS/帧和原生 SendArchive/ReceiveArchive，四组 JVM/Rust × NONE/Zstd 均验证中文目录/文件、空文件和已提交字节。证据为 `.cache/shared-compression-final.log` 与 `.cache/shared-archive-final.log`；没有以 Rust 自回环代替 JVM 互通。
+
+固定 Web 的目录下载路径会调用浏览器 showSaveFilePicker，本次无界面 Chrome 取消了该选择器，未完成这条 UI 下载变体；原生归档结果单独验证如上。替换运行中的后端后 Wasm 曾出现一次异常页，使用既有“重启应用”恢复；没有修改固定 Web 来绕过。生产云账号、授权代理、所有服务器/NAS/硬件组合和 GUI 选择器仍未验证。
+
+最终比较重新使用 945e039 二进制，在本任务编译、浏览器和测试宿主均停止后，JVM/Rust 交替各 5 次。完整样本与方法见 [linux-x64-comparison.json](linux-x64-comparison.json)。JVM 为含裁剪 JDK17 的固定生产 AppImage，堆为默认值；相同 JS、128 MiB 暖缓存源、1 MiB loopback 范围读、5 ms 启动轮询、10 ms RSS 观察。中位数如下，RSS 是观测值而非精确内核峰值：
+
+| 指标 | JVM | Rust |
+| --- | --- | --- |
+| 新状态启动 | 1.963 s | 0.200 s |
+| 已有状态启动 | 1.762 s | 0.00645 s |
+| 空闲 RSS | 236.9 MiB | 16.4 MiB |
+| 传输观察 RSS | 369.8 MiB | 18.3 MiB |
+| 暖缓存读取 | 190.1 MiB/s | 1061.2 MiB/s |
+| 含相同 JS 的阶段归档 | 179.2 MiB | 24.3 MiB |
+
+Rust 吞吐样本约 696–1514 MiB/s，不能外推公网或全部协议。体积比较使用当时的阶段文档包；最终交付包大小以其独立清单为准。所有比较宿主正常退出；浏览器会话、临时账号、临时文件、私有密钥和本次监听均已清理。没有创建公开远端、推送或发布 tag。
+
+六个最终便携包已逐个展开核验：内部所有 SHA256SUMS、外部摘要、原生二进制来源摘要、固定 JS 清单、Cargo.lock 与目标许可清单全部相符。目标许可数量为 Linux x64/arm64 373/371、macOS arm64/x64 370/372、Windows x64/arm64 384/383；无运行时 Java、Pro 源码、凭据、依赖缓存或旧状态。交付目录另附配套 Wasm 外部制品、build-manifest.json、archive-verification.json 和 SHA256SUMS。任务表 23/23 完成（含已确认豁免），未执行公开发布。

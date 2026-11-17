@@ -2,42 +2,48 @@
 
 [简体中文](README.md)
 
-An independent Rust host for the pinned FolderSpan Compose Web application. This is a **development preview**, not a complete JVM replacement. See the [capability matrix](docs/capability-matrix.en.md), [verification record](docs/verification.en.md), and [remaining tasks](openspec/changes/rust-host-parity/tasks.md).
+An independent Rust headless host reusing pinned Compose Web. The approved host implementation and controlled compatibility acceptance are complete, with Windows arm64 execution explicitly waived by the user. Delivery uses 0.1.0 portable preview packages; a remote repository, public release and installers are separate work. See the [matrix](docs/capability-matrix.en.md) and [verification record](docs/verification.en.md) for precise scope, devices, commands and results.
 
-Run `./folderspan-headless-rust` after extracting the portable archive (`folderspan-headless-rust.exe` on Windows). Portable packages need neither Cargo nor Java. Build, check and packaging commands below are for the source repository.
+Implemented: management v1, same-port HTTP/HTTPS and WS/WSS, local files/permissions, NONE/Zstd, device discovery/TLS/direct files/FSAR/relay, sharing/MCP, outbound HTTP, FTP/FTPS, SFTP v3–v6, SMB 2/3, WebDAV, S3, NFS v3/v4.0 and HTTP directories. Existing Nextcloud, Seafile, Google Drive and Dropbox authorization/resumable/history/native-sharing/content-encryption contracts have controlled comparisons; official authorization retains the Pro distribution boundary.
 
-Implemented foundations: HTTP/HTTPS and WS/WSS on one port, protocol v1, independent credentials and sessions, bounded resources, local file operations, streaming Zstd, and persistent RSA/TLS identity. Outbound HTTP with explicit capture/pinning, share/MCP/device listeners, UDP, device TLS/framing and direct file/FSAR v2 archive transfers are connected. Nextcloud login polling and Seafile account/library-token authorization are connected, with AES-256-GCM encrypted host-private credentials and the ordinary-edition Pro boundary. Pro builds implement Google Drive/Dropbox PKCE authorization, basic files, protected resume, history and native sharing, with shared pinned-JVM checks. Nextcloud also has basic file I/O, history and native sharing with stable-reference checks; Seafile has account/repository-token file I/O plus user-token history and native sharing. Linux x64 passed this stage. Linux arm64/QEMU passed 92 defaults at 9d38108. At 9adf8b7 macOS arm64/x64 via Rosetta passed 92 each, Windows x64 passed 91, and Windows arm64 cross-release built successfully; its execution is user-waived. HTTP directory, WebDAV (Basic/Digest/Token) FTP/FTPS (active/passive, path encodings and bounded streaming I/O), SFTP v3–v6 (key approval, known_hosts, private keys and path guards), S3 (SigV4, markers, streaming/multipart uploads and server copy), SMB 2/3 (signing, server copy and reparse guards), and NFS v3/v4.0 (native RPC/XDR, lease renewal and stable-write verification) are connected; other network/cloud providers, advanced storage, content encryption and full Web/interoperability/platform acceptance remain outstanding.
+Extract the matching portable package and run `./folderspan-headless-rust`, or `folderspan-headless-rust.exe` on Windows. Packages contain matching JS Web and need no Java, Cargo or Python at runtime.
+
+| Target | Final default tests | Execution |
+| --- | --- | --- |
+| Linux x64 | 132 passed, 8 ignored | Native Fedora |
+| Linux arm64 | 132 passed, 8 ignored | bookworm/ARM64 with QEMU |
+| macOS arm64 | 131 passed, 7 ignored | Native M4 |
+| macOS x64 | 131 passed, 7 ignored | Rosetta |
+| Windows x64 | 130 passed, 7 ignored | Windows 10/MSVC |
+| Windows arm64 | Cross release passed | Execution waived |
+
+Explicit specialized runs are documented separately; ignored tests are not implicitly passed. The highest required Linux GLIBC symbol is 2.34. Both Windows targets statically link the CRT. Each package contains target-specific dependency licenses and internal/external SHA-256 checksums.
+
+Options: `--data-dir`, `--web-root`, `--port` (default 12043), and `--reset-web-ui-key`. The management key is displayed once at initialization/reset; only its hash is stored. TLS uses an independent persistent self-signed certificate. Default state resides in the system local-data directory under FolderSpanHeadlessRust, without reading/migrating JVM settings; JVM instance.lock exclusion is retained.
+
+For external Wasm, extract the matching pinned resource archive and pass its directory to `--web-root`. Do not mix Web revisions. From the source repository, verify it with `python3 tools/web_artifact.py --verify /path/to/web-root`.
 
 ```sh
 cargo build --release --locked
 target/release/folderspan-headless-rust --web-root /path/to/matching-web
-target/release/folderspan-headless-rust --reset-web-ui-key
+target/release/folderspan-headless-rust --data-dir /path/to/private-state --reset-web-ui-key
 ```
 
-The storage-accounts.json path now contains authenticated ciphertext; keep its restricted storage-account-key.bin alongside backups. No hardware protection is claimed. Valid plaintext state from earlier Rust previews is upgraded in place; JVM state is never read.
+Official OAuth is enabled only for Pro builds. Set FOLDERSPAN_STORAGE_BROKER_URL to an approved HTTPS authorization broker and run `cargo build --release --locked --features pro`. Ordinary builds reject runtime broker configuration. No production broker or real cloud account was used.
 
-Password locations now support initialization, unlock, authenticated history and logical file operations, task/identity-bound private staging, encrypted uploads, and authenticated atomic publication. All four JVM/Rust interchange combinations and failure recovery passed with a controlled Linux peer. Content keys and recovery records use the same independent encrypted store; restarting requires the content password again. Authenticated metadata does not conceal filenames. Full Web and final platform acceptance remain in progress.
-
-Options: `--data-dir`, `--web-root`, `--port` (default 12043). Initial setup and offline key rotation show the management secret once; only its hash is persisted. State resides in the platform local data directory under `FolderSpanHeadlessRust`, with no JVM configuration migration. The original JVM instance lock is acquired as well.
+storage-accounts.json is an authenticated encrypted envelope containing protected upload/task records. Its restricted storage-account-key.bin must be backed up with it. Password locations, logical views, private staging, authenticated history, atomic publication and uncertain-write recovery are connected; enter content passwords again after restart. Authenticated metadata does not hide filenames. Valid plaintext state from old Rust previews is upgraded in place; JVM state is not read.
 
 ```sh
-cargo fmt --check
+cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --all-targets --locked
-FOLDERSPAN_JAVA=/path/to/jdk/bin/java cargo test --test jvm_lock -- --ignored
-python3 -m unittest discover -s tests -p test_tools.py
+FOLDERSPAN_JAVA=/path/to/jdk/bin/java cargo test --test jvm_lock_portable -- --ignored
+python3 -m unittest discover -s tests -p 'test_*.py'
 openspec validate --all --strict
 ```
 
-Web is an external artifact, sealed and verified by `tools/web_artifact.py`. The current JS artifact uses production Kotlin JS without webpack minification. `upstream.lock.json` pins its checksums. Portable packaging requires matching native architecture, verified JS, and a license bundle:
+Collect current target/Cargo.lock licenses with `tools/collect_licenses.py`, then package using `tools/package.py`. Packaging rejects wrong architectures, unpinned Web and stale/tampered license bundles. Raw performance samples are in [linux-x64-comparison.json](docs/linux-x64-comparison.json); actual browser flows are in [browser-acceptance.json](docs/browser-acceptance.json).
 
-```sh
-python3 tools/collect_licenses.py --target x86_64-unknown-linux-gnu
-python3 tools/package.py --target x86_64-unknown-linux-gnu --binary target/release/folderspan-headless-rust
-```
+Untested: production cloud accounts/brokers, every server/NAS/hardware combination and GUI save pickers. Enforced SMB encryption is rejected by both pinned hosts; explicitly unsupported NFS/Seafile operations remain unsupported. Replacing a running backend once produced a fixed-Web error page; its existing Restart app action recovered. See the matrix.
 
-Packages are explicitly labeled preview. A remote repository and public release have not been created. Pro source and credentials are excluded. License: Apache-2.0, with upstream NOTICE and dependency notices.
-
-Official OAuth requires a Pro distribution build: set FOLDERSPAN_STORAGE_BROKER_URL to the approved HTTPS broker at build time and use `cargo build --release --locked --features pro`. Ordinary builds accept no runtime broker setting. The broker contract passed loopback-model comparison with the JVM; real accounts, production brokers and complete browser flows remain unverified.
-
-The encrypted storage-accounts.json state also contains protected upload records with temporary session URLs, task/connection identity and confirmed offsets. Management responses expose only secret-free upload state. Preserve storage-account-key.bin together with this state when backing it up.
+Apache-2.0 with upstream NOTICE retained. Pro sources, credentials, caches and prior user state are not distributed. Existing edits in the original client workspace were not included.

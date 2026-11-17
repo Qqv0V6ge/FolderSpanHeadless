@@ -1,5 +1,7 @@
 # Stage verification record
 
+Historical stage observations are retained below; earlier pending statements do not describe the final state. See the final 2026-11-18 section and the current capability matrix.
+
 Executed on the selected Linux development host `fedora`, directory `/home/webb/FolderSpanProjects/FolderSpanHeadlessRust`, x86_64, Cargo/Rust 1.88.0. The native application does not require Java at runtime.
 
 Pinned upstream: `860e821fabaf3504908da39275e65cfb09fe255d`; corresponding Pro: `84aefe76310da28d92d0b0efe5bb102ff8639536`. Standard Web excludes Pro source. All **3096 original upstream files** were rehashed after building and remained unchanged. The existing client workspace was not modified.
@@ -380,3 +382,40 @@ Pinned ordinary Wasm built with --no-daemon and includeProMain=false in 7m48s. A
 Raw same-machine measurements are in linux-x64-comparison.json, produced by tools/benchmark_hosts.py after this task's builds finished. Five alternating samples per host use the same JS, private fresh/existing state, loopback HTTP, 1 MiB ranges and a warm-cache 128 MiB source. Idle RSS follows authenticated WSS; transfer RSS is observed every 10 ms. JVM uses its pinned production AppImage, bundled trimmed JDK17 runtime and default heap settings; full JDK size is not substituted for the actual distribution. Medians, JVM/Rust: fresh-state startup 1.910s/0.118s; existing-state startup 1.742s/0.0067s; idle RSS 220.0/16.3 MiB; observed transfer RSS 358.8/18.4 MiB; reads 201.1/810.0 MiB/s. The measured archives with identical JS are about 179.2/24.3 MiB. Readiness polling is 5 ms and throughput varies across samples. These warm-cache local range reads do not establish public-network, all-protocol or real-cloud performance.
 
 Tasks 4.2 and 4.4 are complete for this stage, bringing the plan to 21/23. Complete JS/Wasm browser flows and final matrix 4.3/4.5 remain unfinished; the product stays a development preview.
+
+## Final controlled acceptance — 2026-11-18
+
+Runtime source is consistently `945e039e44703fa38afc956e9408c1c29a0c12e5`. Subsequent commits contain acceptance tools/documentation/records only. Pinned ordinary/Pro sources remain unchanged; all 3096 original inventory files were individually rehashed. See [platform-acceptance.json](platform-acceptance.json).
+
+- Linux fedora, `/home/webb/FolderSpanProjects/FolderSpanHeadlessRust`: Rust 1.88; `cargo test --locked --all-targets` passed 132 with 8 default ignores. Ordinary and Pro strict Clippy (the latter with `FOLDERSPAN_STORAGE_BROKER_URL=https://broker.example.test`), formatting and release passed.
+- Same host, rootless Podman bookworm/ARM64 with QEMU 11.1.3: identical-commit offline locked suite passed 132/8 and release succeeded. Source is `.cache/arm64-945e039/source`; reused target path still contains 9d38108. Job exit 0, container removed. Both Linux binaries require at most GLIBC_2.34.
+- Mac.lan, `/Users/webb/IdeaProjects/FolderSpanHeadlessRust`: `cargo test --offline --locked --all-targets --target <target>` passed 131/7 each for arm64 and x64/Rosetta, using the existing vendor and one compiler job. Both releases and actual --help execution passed; two-way JVM lock checks passed once per architecture. Job result `.cache/macos-945e039-result.txt` is 0.
+- DESKTOP-2VFG8ON, `C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust`: `cargo test --offline --locked --all-targets` passed 130/7 and the explicit JVM lock test passed. x64/arm64 locked releases use `-C target-feature=+crt-static`; dumpbin confirms no dynamic CRT dependency. Actual x64 --help passed; `.cache/windows-945e039-result.txt` is 0. ARM64 execution remains explicitly waived.
+
+Browser acceptance used Chrome for Testing 157.0.8103.38 on the Linux development host and isolated agent-browser sessions, with no real user device/account. Pinned JS (73 files) and Wasm (69 files) were reverified. [browser-acceptance.json](browser-acceptance.json) records actual steps; the [Wasm device screenshot](screenshot-wasm-device.png) shows the real UI:
+
+- Both Web variants completed login/onboarding/local listing and Unicode directory creation/rename/deletion, checked against actual disk state; JS additionally created an empty file.
+- Both variants clicked the synthetic Nextcloud authorization page in the browser, connected to a restricted root, listed/created/deleted directories and removed authorization. The peer confirmed two successful revocations and no failures.
+- JS sharing covered automatic download/manual approval/rejection; Wasm covered download. All 8 MiB content matched. MCP covered anonymous 401, readonly tools/reads, disabled-token 401 and stopping. JS additionally checked split 8 MiB reads and write permission refusal.
+- JS/Wasm each copied 8 MiB both ways with pinned JVM; SHA-256 is `7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f`. Same-machine peers used separate 12040/16040/16060 ports and 127.0.0.2. Re-add a restarted peer to the device list before notification approval.
+
+Wasm revealed a real race: a fast native receive completed before the explicit start arrived, after Rust removed pending OPEN. Correct data was reported failed. The regression deterministically failed before the fix with unknown pending stream and passed afterward. Terminal handling now retains one start acknowledgement, rejects duplicate/reset acknowledgements and bounds pending entries. All 18 device/listener tests passed. Both Wasm copy directions were rerun against the fix, with successful UI completion and byte equality.
+
+`tools/compression_parity.py` cross-decodes NONE/Zstd between the actual two hosts, covering empty/65537-byte/multi-chunk data. `tools/archive_parity.py` invokes production device listeners, TLS/framing and native SendArchive/ReceiveArchive: all four JVM/Rust direction × NONE/Zstd combinations passed Unicode directories/files, empty files and committed-byte checks. Logs: `.cache/shared-compression-final.log`, `.cache/shared-archive-final.log`. Rust self-round-trips are not substituted for JVM interop.
+
+A fixed-Web directory download invokes showSaveFilePicker; headless Chrome cancelled that picker, so that UI download variant was not completed. Native archive results are verified separately above. Replacing a running backend once produced a Wasm error page, recovered with the existing Restart app action. Pinned Web was not modified to bypass either behavior. Production cloud accounts/brokers, all server/NAS/hardware combinations and GUI pickers remain untested.
+
+Final performance was rerun with the 945e039 binary after task builds, browsers and test hosts stopped: five alternating samples each. Full method/raw samples are in [linux-x64-comparison.json](linux-x64-comparison.json). JVM is the pinned production AppImage with its trimmed JDK17 and default heap. Inputs: identical JS, warm 128 MiB file, 1 MiB loopback ranges, 5 ms readiness polling and observed RSS every 10 ms.
+
+| Median | JVM | Rust |
+| --- | --- | --- |
+| Fresh-state startup | 1.963 s | 0.200 s |
+| Existing-state startup | 1.762 s | 0.00645 s |
+| Idle RSS | 236.9 MiB | 16.4 MiB |
+| Observed transfer RSS | 369.8 MiB | 18.3 MiB |
+| Warm-cache reads | 190.1 MiB/s | 1061.2 MiB/s |
+| Stage archives with identical JS | 179.2 MiB | 24.3 MiB |
+
+RSS is observational rather than an exact kernel peak; Rust throughput ranged roughly 696–1514 MiB/s. Do not extrapolate to public networks/all protocols. Size comparison used the stage documentation package; final delivery sizes are in its separate manifest. Comparison processes exited normally. Owned browser sessions, synthetic accounts/files, credentials and listeners were cleaned. No public remote, push or release tag was created.
+
+All six final portable packages were individually verified: every internal SHA256SUMS entry, external digest, native-binary provenance, pinned JS inventory, Cargo.lock and target license bundle matched. License package counts: Linux x64/arm64 373/371, macOS arm64/x64 370/372, Windows x64/arm64 384/383. Packages contain no Java runtime, Pro sources, credentials, dependency caches or prior state. Delivery also includes matching external Wasm, build-manifest.json, archive-verification.json and SHA256SUMS. The task list is complete at 23/23 including the explicit waiver; no public release was performed.
