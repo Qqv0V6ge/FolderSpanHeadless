@@ -177,7 +177,7 @@ pub fn encrypt(
     Ok(())
 }
 
-fn decrypt(
+pub(crate) fn decrypt(
     source: &mut impl Read,
     destination: &mut impl Write,
     key: &[u8; 32],

@@ -168,6 +168,122 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .await
         .unwrap();
     assert_eq!(receive(&mut ws).await.header.status, 200);
+    let opened = command(
+        &mut ws,
+        2,
+        "POST",
+        "/api/web-ui/platform/storage/content/open",
+        b"{}".to_vec(),
+    )
+    .await;
+    assert_eq!(opened.header.status, 200);
+    let handle = serde_json::from_slice::<Value>(&opened.body).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task_reference = "00000000-0000-4000-8000-000000000017";
+    let staged=command(&mut ws,3,"POST","/api/web-ui/platform/storage/content/stage",
+        serde_json::to_vec(&json!({"handle":handle,"taskKey":17,"taskReference":task_reference,"entryId":"runtime"})).unwrap()).await;
+    assert_eq!(staged.header.status, 200);
+    let staged_path: String = serde_json::from_slice(&staged.body).unwrap();
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query
+        .append_pair("handle", &handle)
+        .append_pair("taskKey", "17")
+        .append_pair("taskReference", task_reference)
+        .append_pair("path", &staged_path);
+    let private_path =
+        "/api/web-ui/platform/storage/content/private-file?".to_owned() + &query.finish();
+    let written = command(
+        &mut ws,
+        4,
+        "PUT",
+        &(private_path.clone() + "&size=6&offset=0"),
+        b"abcdef".to_vec(),
+    )
+    .await;
+    assert_eq!(written.header.status, 200);
+    let read = command(
+        &mut ws,
+        5,
+        "GET",
+        &(private_path.clone() + "&offset=2&length=3"),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(read.header.status, 200);
+    assert_eq!(read.body, b"cde");
+    let metadata = command(
+        &mut ws,
+        6,
+        "GET",
+        &(private_path.clone() + "&metadata=true"),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(metadata.header.status, 200);
+    let metadata: Value = serde_json::from_slice(&metadata.body).unwrap();
+    assert_eq!(metadata["size"], 6);
+    assert_eq!(
+        client
+            .get(format!("{base}{private_path}"))
+            .header("X-FolderSpan-WebUi-Session", token)
+            .header("X-FolderSpan-WebUi-Version", "1")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        426
+    );
+    let prepared=command(&mut ws,7,"POST","/api/web-ui/platform/storage/content/prepare",
+        serde_json::to_vec(&json!({"handle":handle,"taskKey":17,"taskReference":task_reference,
+            "entryId":"runtime","stagedPath":staged_path,"file":metadata,
+            "config":{"protocol":"WebDav","host":"http://127.0.0.1:9/no-network",
+                "username":"","password":"","extras":{"cloud":{"connectionId":"content-runtime-fixture"}}}})).unwrap()).await;
+    assert_eq!(prepared.header.status, 200);
+    assert_eq!(prepared.body, b"null");
+    assert!(!std::path::Path::new(&staged_path).exists());
+    assert_eq!(
+        command(
+            &mut ws,
+            8,
+            "GET",
+            &(private_path.clone() + "&metadata=true"),
+            Vec::new()
+        )
+        .await
+        .header
+        .status,
+        409
+    );
+    assert_eq!(
+        command(&mut ws, 9, "DELETE", &private_path, Vec::new())
+            .await
+            .header
+            .status,
+        200
+    );
+    let invalid_config = json!({"protocol":"WebDav","host":"http://127.0.0.1:9/no-network","username":"","password":"",
+        "extras":{"cloud":{"connectionId":"content-runtime-fixture"}}});
+    assert_eq!(
+        command(
+            &mut ws,
+            10,
+            "POST",
+            "/api/web-ui/platform/storage/content/unknown",
+            serde_json::to_vec(
+                &json!({"handle":handle,"config":invalid_config,"target":{"path":"/"}})
+            )
+            .unwrap()
+        )
+        .await
+        .header
+        .status,
+        409
+    );
+    assert_eq!(command(&mut ws,11,"POST","/api/web-ui/platform/storage/content/record",
+        serde_json::to_vec(&json!({"handle":handle,"config":invalid_config,"taskKey":17,"taskReference":task_reference})).unwrap())
+        .await.header.status,400);
     let path =
         url::form_urlencoded::byte_serialize(file.to_str().unwrap().as_bytes()).collect::<String>();
     let put = client
@@ -259,11 +375,26 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .unwrap()
         .unwrap();
 }
-async fn receive(
-    ws: &mut tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-) -> Packet {
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+async fn command(ws: &mut Socket, id: i64, method: &str, path: &str, body: Vec<u8>) -> Packet {
+    let mut packet = Packet::new("request");
+    packet.header = Header {
+        kind: "request".into(),
+        id,
+        method: method.into(),
+        path: path.into(),
+        content_type: "application/json".into(),
+        ..Header::default()
+    };
+    packet.body = body;
+    ws.send(Message::Binary(packet.encode().unwrap().into()))
+        .await
+        .unwrap();
+    receive(ws).await
+}
+
+async fn receive(ws: &mut Socket) -> Packet {
     loop {
         match ws.next().await.unwrap().unwrap() {
             Message::Binary(b) => return Packet::decode(&b).unwrap(),

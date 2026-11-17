@@ -319,3 +319,22 @@ cargo test --offline --locked --lib config::tests 为 2 项通过；cargo test -
 PasswordKeys 的持久密钥身份与内存解锁分离：相同位置拒绝换入另一密钥；解锁按内容上下文、作用域与授权所有者/代次隔离；重新解锁会退休同一所有者旧代次，锁定和关闭擦除内存授权。重启后 hasKey 仍成立，但不会恢复 unlocked。账号数据的增删仍保留独立内容设置；账号代次到密码位置的实际调用绑定随下一步 Web/宿主上下文接入。
 
 两个专项回归覆盖重启、跨上下文/授权隔离、拒绝换钥、内存锁定以及持久化失败时的状态原子性。全部默认 cargo test --locked 为 125 项通过；默认和 pro 的严格 Clippy 均通过（Pro 检查使用合成 broker.example.test 编译配置）。日志 .cache/test-content-keys-all.log、clippy-content-keys.log、clippy-content-keys-pro.log。密码位置 Web 流程与整体验收继续进行，不能将本阶段等同于 3.7 完成。
+
+
+## 2026-11-17 密码位置与私有内容任务
+
+Linux 主开发机 fedora，同一目录，基础提交 4098214 后的本阶段源码。固定上游、Pro 和普通 Web 制品未改动。内容命令接入既有 WebSocket 分派；密码仅在真实 TLS 连接，或明确的 loopback Host 与实际 loopback 对端下接受，不采信转发头。旧恢复文件 Web 接口继续返回 Unavailable。
+
+已接通发现、初始化、解锁/锁定、授权代次、只读检查、逻辑列表/元数据、目录创建、稳定引用重命名、普通文件分类和逻辑删除。初始化先在独立 AES 账号库保存材料；写入失败后核对原 descriptor/root。认证历史保留并发头，拒绝重名、篡改与历史回退；逻辑删除保留不可变对象与提交。认证元数据不隐藏文件名。固定通用 WebDAV 将目录时间返回 -1，拒绝绑定这类既有普通目录；保留该行为，没有钳制时间。
+
+暂存绑定持久 taskReference/UI taskKey 映射、上下文、文件身份及所属目录；范围上限 1 MiB，密文来源只读。替换须显式 stage-complete；消费后拒绝读取，删除可重复。通过 no-follow 父目录句柄在私有文件完成全部认证后原子替换；损坏不会覆盖旧目标。取消后阻塞文件工作仍持有租约，关闭和下一项操作会等待文件句柄结束。
+
+上传保存密文 spool；begin 持久保存目标/提交意图；record 在远端写入前保存 publicationStarted。重启解锁后核对原对象摘要与 operationId；已完成则返回 uploaded/committed，不重放写入。来源变化、已发表对象丢失及提交不确定均保留恢复证据；cleanup 拒绝未确认记录和已知不确定任务。
+
+验证：
+- tools/content_location_parity.py 调用固定 JVM 的真实 handler/session 与 Rust 生产 handler，使用合成 DAV 数据。初始化/只读/隔离/范围/身份替换/符号链接，以及四组 JVM/Rust 加密上传、提交、列表、解密发布全部通过；另通过稳定引用迁移、普通 FSPANENC 前缀分类、目录承载绑定、删除后并发数据保护、篡改保留原目标、重启解锁、不确定提交核对与历史回退。日志 .cache/shared-content-routes-final.log。
+- cargo test --locked --all-targets：127 项通过、6 项专项默认忽略，忽略项不计入通过数；日志 .cache/test-content-routes-final.log。取消与清理顺序专项 .cache/test-content-cancellation.log。
+- tests/runtime.rs 经真实同端口 HTTP/HTTPS 与 WebSocket 验证暂存读写、元数据、消费状态、重复删除、直接 HTTP 拒绝、未知命令和缺少上传结果；日志 .cache/test-content-websocket-runtime-final.log。
+- 普通版/合成 broker.example.test 配置的 Pro 严格 Clippy、格式、git diff --check 通过；Python 工具 5 项回归和新增脚本编译通过；日志 .cache/clippy-content-routes-final.log、clippy-content-routes-pro.log。
+
+3.7 仍保留待办：旧分类清单的云盘守卫需进一步按真实 provider 直接读取核对，当前拒绝发现到的既有清单。SFTP/SMB 聚合余项、最终跨平台、JS/Wasm 浏览器闭环与公平性能验收继续执行；真实账号、生产代理和默认忽略专项不能据本节推定通过。

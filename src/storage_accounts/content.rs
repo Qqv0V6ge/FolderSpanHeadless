@@ -12,6 +12,31 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 impl Storage {
+    pub(crate) fn authorization_generation(&self, protocol: &str, id: &str) -> String {
+        if !["GoogleDrive", "Dropbox", "Nextcloud", "Seafile"].contains(&protocol)
+            || super::account_id(id).is_err()
+        {
+            return String::new();
+        }
+        self.state
+            .lock()
+            .unwrap()
+            .generations
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn content_prefix(&self, prefix: &str) -> BTreeMap<String, Zeroizing<String>> {
+        self.state
+            .lock()
+            .unwrap()
+            .content
+            .iter()
+            .filter(|(key, _)| key.starts_with(prefix))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
     pub(crate) fn content_setting(&self, name: &str) -> Option<Zeroizing<String>> {
         self.state.lock().unwrap().content.get(name).cloned()
     }

@@ -32,7 +32,11 @@ class Bridge:
             line, self.buffer = self.buffer.split(b"\n", 1)
             if not line.startswith(b"@CLOUD@"): continue
             result = json.loads(line[len(b"@CLOUD@"):])
-            assert result["status"] == status, (op, status, result)
+            if result["status"] != status:
+                summary = dict(result)
+                value = json.dumps(summary.get("value"))
+                if len(value) > 512: summary["value"] = f"<{len(value)} response characters>"
+                raise AssertionError((op, status, summary))
             return result.get("value")
     def restart(self):
         command, root, log, env = self.command, self.root, self.log, self.environment

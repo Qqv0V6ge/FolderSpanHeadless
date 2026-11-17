@@ -42,6 +42,10 @@ impl Reply {
         }
     }
     pub fn from_error(e: anyhow::Error) -> Self {
+        if let Some(error) = e.downcast_ref::<crate::content_crypto::ContentError>() {
+            return Self::error(400, &format!("storage-content:{:?}", error.0), error.1);
+        }
+
         if e.is::<PlatformFailure>() {
             return Self::error(500, "platform_error", "platform operation failed");
         }

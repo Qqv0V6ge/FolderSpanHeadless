@@ -16,6 +16,8 @@ target/release/folderspan-headless-rust --reset-web-ui-key
 
 The storage-accounts.json path now contains authenticated ciphertext; keep its restricted storage-account-key.bin alongside backups. No hardware protection is claimed. Valid plaintext state from earlier Rust previews is upgraded in place; JVM state is never read.
 
+Password locations now support initialization, unlock, authenticated history and logical file operations, task/identity-bound private staging, encrypted uploads, and authenticated atomic publication. All four JVM/Rust interchange combinations and failure recovery passed with a controlled Linux peer. Content keys and recovery records use the same independent encrypted store; restarting requires the content password again. Authenticated metadata does not conceal filenames. Full Web and final platform acceptance remain in progress.
+
 Options: `--data-dir`, `--web-root`, `--port` (default 12043). Initial setup and offline key rotation show the management secret once; only its hash is persisted. State resides in the platform local data directory under `FolderSpanHeadlessRust`, with no JVM configuration migration. The original JVM instance lock is acquired as well.
 
 ```sh

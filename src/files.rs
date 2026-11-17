@@ -32,6 +32,24 @@ pub(crate) fn within(path: &Path, root: &Path) -> bool {
         path.starts_with(root)
     }
 }
+pub(crate) fn open_parent_nofollow(path: &Path) -> Result<(Dir, PathBuf, PathBuf)> {
+    let absolute = std::path::absolute(path)?;
+    let root = absolute.ancestors().last().context("no path root")?;
+    let mut dir = Dir::open_ambient_dir(root, ambient_authority())?;
+    let parent = absolute.parent().unwrap_or(root);
+    for c in parent.strip_prefix(root)?.components() {
+        match c {
+            Component::Normal(n) => dir = dir.open_dir_nofollow(n)?,
+            Component::CurDir => {}
+            _ => return Err(denied()),
+        }
+    }
+    let name = absolute
+        .file_name()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    Ok((dir, name, absolute))
+}
 impl FilePolicy {
     pub fn check(&self, path: &Path, session: &Session) -> Result<()> {
         if path.as_os_str().is_empty() {
@@ -104,22 +122,7 @@ impl FilePolicy {
     }
     fn parent(&self, path: &Path, session: &Session) -> Result<(Dir, PathBuf, PathBuf)> {
         self.check(path, session)?;
-        let absolute = std::path::absolute(path)?;
-        let root = absolute.ancestors().last().context("no path root")?;
-        let mut dir = Dir::open_ambient_dir(root, ambient_authority())?;
-        let parent = absolute.parent().unwrap_or(root);
-        for c in parent.strip_prefix(root)?.components() {
-            match c {
-                Component::Normal(n) => dir = dir.open_dir_nofollow(n)?,
-                Component::CurDir => {}
-                _ => return Err(denied()),
-            }
-        }
-        let name = absolute
-            .file_name()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        Ok((dir, name, absolute))
+        open_parent_nofollow(path)
     }
     fn directory(&self, path: &Path, session: &Session) -> Result<Dir> {
         let (parent, name, _) = self.parent(path, session)?;
@@ -770,7 +773,7 @@ impl ReceiveTarget {
         self.cleanup = None;
     }
 }
-fn file_identity(file: &std::fs::File) -> Option<(u64, u64)> {
+pub(crate) fn file_identity(file: &std::fs::File) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

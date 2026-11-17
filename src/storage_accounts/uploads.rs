@@ -68,6 +68,21 @@ fn load_locked(state: &State, task_key: i64, reference: &Value) -> Result<Option
     Ok(Some(record.session.clone()))
 }
 impl Storage {
+    pub(crate) fn content_has_uncertain_task(&self, task_key: i64) -> Result<bool> {
+        let owner = self.upload_owner()?;
+        let state = self.state.lock().unwrap();
+        for record in state.uploads.values() {
+            validate_upload_reference(&record.reference)?;
+            if record.task_key == task_key
+                && record.reference["ownerRuntimeId"] == owner
+                && record.session.status == crate::cloud::Status::Uncertain
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn validate_upload_owner(&self, reference: &Value, size: i64) -> Result<()> {
         validate(reference, size)?;
         ensure!(

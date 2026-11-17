@@ -1,4 +1,5 @@
 pub(crate) mod advanced;
+pub(crate) mod content;
 mod resumable;
 use crate::{
     cloud::Cloud,
@@ -214,19 +215,29 @@ pub(crate) fn serialize_reference<S: serde::Serializer>(
 fn unknown_size() -> i64 {
     -1
 }
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Entry {
     pub name: String,
     pub path: String,
     pub is_directory: bool,
+    #[serde(default)]
     pub size: i64,
+    #[serde(default)]
     pub created_date: i64,
+    #[serde(default)]
     pub updated_date: i64,
+    #[serde(default)]
     pub is_hidden: bool,
+    #[serde(default)]
     pub is_symbolic_link: bool,
+    #[serde(default)]
     pub is_symbolic_link_known: bool,
-    #[serde(serialize_with = "serialize_reference")]
+    #[serde(
+        default,
+        serialize_with = "serialize_reference",
+        deserialize_with = "deserialize_reference"
+    )]
     pub reference: Option<Value>,
 }
 #[derive(Clone)]
@@ -243,6 +254,81 @@ enum Client {
     WebDav(WebDav),
 }
 impl Client {
+    fn create(
+        config: &Config,
+        store: Option<&Arc<Storage>>,
+        session: &Arc<Session>,
+        callback: &str,
+    ) -> Result<Self> {
+        Ok(match config.protocol.as_str() {
+            "Nextcloud" => Client::Nextcloud(Nextcloud::new(
+                &config.host,
+                &config.separator,
+                &config.extras,
+                store
+                    .context(ResourceUnavailable("storage account service unavailable"))?
+                    .clone(),
+            )?),
+            "Seafile" => Client::Seafile(Seafile::new(
+                &config.host,
+                &config.extras,
+                store
+                    .context(ResourceUnavailable("storage account service unavailable"))?
+                    .clone(),
+            )?),
+            "GoogleDrive" | "Dropbox" => Client::OfficialCloud(Cloud::new(
+                &config.protocol,
+                &config.extras,
+                store
+                    .context(ResourceUnavailable("storage account service unavailable"))?
+                    .clone(),
+            )?),
+            "NFS" => Client::Nfs(Nfs::new(&config.host, &config.extras)?),
+            "SMB" => Client::Smb(Smb::new(
+                &config.host,
+                &config.username,
+                &config.password,
+                &config.separator,
+                &config.extras,
+            )?),
+            "S3" => Client::S3(S3::new(
+                &config.host,
+                &config.username,
+                &config.password,
+                &config.separator,
+                &config.extras,
+            )?),
+            "SFTP" => Client::Sftp(Sftp::new(
+                &config.host,
+                &config.username,
+                &config.password,
+                &config.extras,
+                session,
+                callback,
+            )?),
+            "FTP" => Client::Ftp(Ftp::new(
+                &config.host,
+                &config.username,
+                &config.password,
+                &config.separator,
+                &config.extras,
+            )?),
+            "HttpDirectory" => Client::Http(HttpDirectory::new(
+                &config.host,
+                &config.username,
+                &config.password,
+            )?),
+            "WebDav" => Client::WebDav(WebDav::new(
+                &config.host,
+                &config.username,
+                &config.password,
+                &config.separator,
+                &config.extras,
+            )?),
+            _ => anyhow::bail!("unknown storage protocol"),
+        })
+    }
+
     fn writable(&self) -> bool {
         match self {
             Self::Nextcloud(c) => c.writable(),
@@ -286,6 +372,57 @@ impl Client {
             Self::Ftp(c) => c.list(path).await,
             Self::Sftp(c) => c.list(path).await,
             Self::WebDav(c) => c.list(path).await,
+        }
+    }
+    async fn stat(&self, input: &advanced::Path) -> Result<Entry> {
+        if let Self::OfficialCloud(c) = self {
+            return c.stat(&input.path, input.reference.as_ref()).await;
+        }
+        if let Self::Seafile(c) = self {
+            return c.stat(&input.path, input.reference.as_ref()).await;
+        }
+        if let Self::Nextcloud(c) = self {
+            return c.stat(&input.path, input.reference.as_ref()).await;
+        }
+        let (parent, name) = input
+            .path
+            .rsplit_once('/')
+            .unwrap_or(("/", input.path.as_str()));
+        let entries = self
+            .list(if parent.is_empty() { "/" } else { parent }, None)
+            .await?;
+        let id = input
+            .reference
+            .as_ref()
+            .and_then(|r| r.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let mut entries = entries.into_iter().filter(|e| {
+            if id.is_empty() {
+                e.name == name
+            } else {
+                e.reference
+                    .as_ref()
+                    .and_then(|r| r.get("id"))
+                    .and_then(Value::as_str)
+                    == Some(id)
+            }
+        });
+        let entry = entries.next().ok_or(PlatformFailure)?;
+        ensure!(
+            entries.next().is_none(),
+            ResourceUnavailable("storage entry path is ambiguous")
+        );
+        Ok(entry)
+    }
+    async fn delete_empty(&self, path: &advanced::Path) -> Result<bool> {
+        match self {
+            Self::S3(client) => {
+                client
+                    .mutate("/delete-empty-directory", &path.path, "", true)
+                    .await
+            }
+            _ => Err(PlatformFailure.into()),
         }
     }
     async fn download(
@@ -468,79 +605,7 @@ pub async fn handle(
             .contains(&input.config.protocol.as_str()),
             "unknown storage protocol"
         );
-        let client = match input.config.protocol.as_str() {
-            "Nextcloud" => Client::Nextcloud(Nextcloud::new(
-                &input.config.host,
-                &input.config.separator,
-                &input.config.extras,
-                store
-                    .context(ResourceUnavailable("storage account service unavailable"))?
-                    .clone(),
-            )?),
-            "Seafile" => Client::Seafile(Seafile::new(
-                &input.config.host,
-                &input.config.extras,
-                store
-                    .context(ResourceUnavailable("storage account service unavailable"))?
-                    .clone(),
-            )?),
-            "GoogleDrive" | "Dropbox" => Client::OfficialCloud(Cloud::new(
-                &input.config.protocol,
-                &input.config.extras,
-                store
-                    .context(ResourceUnavailable("storage account service unavailable"))?
-                    .clone(),
-            )?),
-            "NFS" => Client::Nfs(Nfs::new(&input.config.host, &input.config.extras)?),
-            "SMB" => Client::Smb(Smb::new(
-                &input.config.host,
-                &input.config.username,
-                &input.config.password,
-                &input.config.separator,
-                &input.config.extras,
-            )?),
-            "S3" => Client::S3(S3::new(
-                &input.config.host,
-                &input.config.username,
-                &input.config.password,
-                &input.config.separator,
-                &input.config.extras,
-            )?),
-            "SFTP" => Client::Sftp(Sftp::new(
-                &input.config.host,
-                &input.config.username,
-                &input.config.password,
-                &input.config.extras,
-                session,
-                &input.callback_id,
-            )?),
-            "FTP" => Client::Ftp(Ftp::new(
-                &input.config.host,
-                &input.config.username,
-                &input.config.password,
-                &input.config.separator,
-                &input.config.extras,
-            )?),
-            "HttpDirectory" => Client::Http(HttpDirectory::new(
-                &input.config.host,
-                &input.config.username,
-                &input.config.password,
-            )?),
-            "WebDav" => Client::WebDav(WebDav::new(
-                &input.config.host,
-                &input.config.username,
-                &input.config.password,
-                &input.config.separator,
-                &input.config.extras,
-            )?),
-            _ => {
-                return Ok(Reply::error(
-                    501,
-                    "not_implemented",
-                    "storage protocol is not implemented",
-                ));
-            }
-        };
+        let client = Client::create(&input.config, store, session, &input.callback_id)?;
         let cancel = CancellationToken::new();
         let close = cancel.clone();
         let id = session.own_with_close(
@@ -774,51 +839,15 @@ pub async fn handle(
             Ok(Reply::json(json!({"id":id})))
         }
         "/stat" => {
-            if let Client::OfficialCloud(c) = &network.client {
-                return Ok(Reply::json(
-                    c.stat(&input.path, input.reference.as_ref()).await?,
-                ));
-            }
-            if let Client::Seafile(c) = &network.client {
-                return Ok(Reply::json(
-                    c.stat(&input.path, input.reference.as_ref()).await?,
-                ));
-            }
-            if let Client::Nextcloud(c) = &network.client {
-                return Ok(Reply::json(
-                    c.stat(&input.path, input.reference.as_ref()).await?,
-                ));
-            }
-            let (parent, name) = input
-                .path
-                .rsplit_once('/')
-                .unwrap_or(("/", input.path.as_str()));
-            let entries = network
-                .list(if parent.is_empty() { "/" } else { parent }, None)
-                .await?;
-            let id = input
-                .reference
-                .as_ref()
-                .and_then(|r| r.get("id"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let mut entries = entries.into_iter().filter(|e| {
-                if id.is_empty() {
-                    e.name == name
-                } else {
-                    e.reference
-                        .as_ref()
-                        .and_then(|r| r.get("id"))
-                        .and_then(Value::as_str)
-                        == Some(id)
-                }
-            });
-            let entry = entries.next().ok_or(PlatformFailure)?;
-            ensure!(
-                entries.next().is_none(),
-                ResourceUnavailable("storage entry path is ambiguous")
-            );
-            Ok(Reply::json(serde_json::to_value(entry)?))
+            let path = advanced::Path {
+                path: input.path.clone(),
+                reference: input.reference.clone(),
+            };
+            let entry = tokio::select! {
+                _=network.cancel.cancelled()=>return Err(ResourceUnavailable("network connection closed").into()),
+                result=network.client.stat(&path)=>result?,
+            };
+            Ok(Reply::json(entry))
         }
         _ => Ok(Reply::error(404, "not_found", "unknown network operation")),
     }

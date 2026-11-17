@@ -16,7 +16,11 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Path {
     pub path: String,
-    #[serde(default, serialize_with = "super::serialize_reference")]
+    #[serde(
+        default,
+        serialize_with = "super::serialize_reference",
+        deserialize_with = "super::deserialize_reference"
+    )]
     pub reference: Option<Value>,
 }
 impl Path {

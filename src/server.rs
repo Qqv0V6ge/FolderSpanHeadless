@@ -42,6 +42,7 @@ struct LoginRequest {
 }
 #[derive(Clone)]
 pub struct Connection {
+    pub remote: std::net::IpAddr,
     pub scheme: &'static str,
 }
 pub struct App {
@@ -146,6 +147,7 @@ impl App {
         path: &str,
         body: Vec<u8>,
         session: Arc<Session>,
+        content_password_allowed: bool,
     ) -> Reply {
         let Ok(permit) = session.operations.clone().try_acquire_owned() else {
             return Reply::error(429, "capacity", "management request capacity reached");
@@ -175,6 +177,14 @@ impl App {
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
                 result=crate::networks::handle(Some(&self.storage),method,path,body,&session)=>result.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if path.starts_with("/api/web-ui/platform/storage/content/") {
+            let _permit = permit;
+            return tokio::select! {
+                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
+                result=crate::networks::content::handle(method,path,body,&session,&self.storage,
+                    crate::networks::content::Host{cache_root:self.config.data_dir.join("content-transfers"),files:self.files.clone()},content_password_allowed)=>result.unwrap_or_else(Reply::from_error),
             };
         }
         if path.starts_with("/api/web-ui/platform/storage/") {
@@ -253,6 +263,32 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     }
     headers.get(name)?.to_str().ok()
 }
+fn content_password_allowed(connection: &Connection, headers: &HeaderMap) -> bool {
+    if connection.scheme == "https" {
+        return true;
+    }
+    if connection.scheme != "http" {
+        return false;
+    }
+    let host = header(headers, "host").and_then(|h| h.parse::<axum::http::uri::Authority>().ok());
+    let local_host = host.is_some_and(|h| {
+        matches!(
+            h.host()
+                .trim_matches(['[', ']'])
+                .to_ascii_lowercase()
+                .as_str(),
+            "localhost" | "127.0.0.1" | "::1" | "0:0:0:0:0:0:0:1"
+        )
+    });
+    let local_peer = match connection.remote {
+        std::net::IpAddr::V4(ip) => ip == std::net::Ipv4Addr::LOCALHOST,
+        std::net::IpAddr::V6(ip) => {
+            ip == std::net::Ipv6Addr::LOCALHOST
+                || ip.to_ipv4_mapped() == Some(std::net::Ipv4Addr::LOCALHOST)
+        }
+    };
+    local_host && local_peer
+}
 async fn socket_upgrade(
     State(app): State<Arc<App>>,
     Extension(c): Extension<Connection>,
@@ -279,7 +315,7 @@ async fn socket_upgrade(
             .max_write_buffer_size(wire::WIRE_LIMIT * 2)
             .on_upgrade(move |ws| async move {
                 let _permit = permit;
-                socket(app, ws).await
+                socket(app, ws, content_password_allowed(&c, &headers)).await
             }),
         Err(_) => Reply::error(403, "forbidden", "invalid WebSocket upgrade").into_response(),
     }
@@ -391,8 +427,14 @@ async fn http(
             } else {
                 match to_bytes(body, wire::BODY_LIMIT).await {
                     Ok(body) => {
-                        app.operation(method, &parts.uri.to_string(), body.to_vec(), session)
-                            .await
+                        app.operation(
+                            method,
+                            &parts.uri.to_string(),
+                            body.to_vec(),
+                            session,
+                            content_password_allowed(&c, &parts.headers),
+                        )
+                        .await
                     }
                     Err(_) => Reply::error(400, "invalid_argument", "invalid platform request"),
                 }
@@ -503,7 +545,7 @@ async fn send(ws: &mut WebSocket, p: Packet) -> Result<()> {
     .await??;
     Ok(())
 }
-async fn socket(app: Arc<App>, mut ws: WebSocket) {
+async fn socket(app: Arc<App>, mut ws: WebSocket, content_password_allowed: bool) {
     let auth = timeout(Duration::from_secs(5), receive(&mut ws)).await;
     let Ok(Ok(auth)) = auth else { return };
     if auth.header.kind != "auth"
@@ -519,10 +561,15 @@ async fn socket(app: Arc<App>, mut ws: WebSocket) {
     if session.attach().is_err() {
         return;
     }
-    let _ = serve_socket(&app, &session, &mut ws).await;
+    let _ = serve_socket(&app, &session, &mut ws, content_password_allowed).await;
     app.release(&session.token);
 }
-async fn serve_socket(app: &Arc<App>, s: &Arc<Session>, ws: &mut WebSocket) -> Result<()> {
+async fn serve_socket(
+    app: &Arc<App>,
+    s: &Arc<Session>,
+    ws: &mut WebSocket,
+    content_password_allowed: bool,
+) -> Result<()> {
     let mut ready = Packet::new("authenticated");
     ready.header.status = 200;
     send(ws, ready).await?;
@@ -568,7 +615,7 @@ async fn serve_socket(app: &Arc<App>, s: &Arc<Session>, ws: &mut WebSocket) -> R
                             }
                             ensure!(matches!(h.method.as_str(),"GET"|"POST"|"PUT"|"DELETE")&&wire::is_command_route(&h.method,&h.path),"invalid command route");
                             let app=app.clone();let s=s.clone();let id=h.id;s.touch();
-                            let task=jobs.spawn(async move{let response=app.operation(&h.method,&h.path,packet.body,s).await;(id,response)});
+                            let task=jobs.spawn(async move{let response=app.operation(&h.method,&h.path,packet.body,s,content_password_allowed).await;(id,response)});
                             tasks.insert(id,task);
                         },
                         _=>anyhow::bail!("unexpected management message"),
@@ -594,7 +641,7 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, cancel: CancellationTok
             _=reaper.tick()=>app.reap(),
             _=jobs.join_next(),if !jobs.is_empty()=>{},
             accepted=listener.accept()=>{
-                let (stream,_)=accepted?;
+                let (stream,peer)=accepted?;
                 let Ok(permit)=slots.clone().try_acquire_owned()else{drop(stream);continue;};
                 let tls=tls.clone();let router=router.clone();
                 jobs.spawn(async move {
@@ -603,11 +650,11 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, cancel: CancellationTok
                     let https=byte[0]==22;
                     if https {
                         if let Ok(Ok(stream))=timeout(Duration::from_secs(5),tls.accept(stream)).await {
-                            let service=TowerToHyperService::new(router.layer(Extension(Connection{scheme:"https"})));
+                            let service=TowerToHyperService::new(router.layer(Extension(Connection{scheme:"https",remote:peer.ip()})));
                             let _=hyper::server::conn::http1::Builder::new().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(Duration::from_secs(10)).max_headers(64).serve_connection(TokioIo::new(stream),service).with_upgrades().await;
                         }
                     }else{
-                        let service=TowerToHyperService::new(router.layer(Extension(Connection{scheme:"http"})));
+                        let service=TowerToHyperService::new(router.layer(Extension(Connection{scheme:"http",remote:peer.ip()})));
                         let _=hyper::server::conn::http1::Builder::new().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(Duration::from_secs(10)).max_headers(64).serve_connection(TokioIo::new(stream),service).with_upgrades().await;
                     }
                 });
@@ -630,4 +677,59 @@ pub fn interfaces() -> serde_json::Value {
     }
     json!(grouped.into_iter().map(|(name,addresses)|json!({"name":name,"displayName":name,"isUp":true,
         "isLoopback":addresses.iter().all(|a|a["address"].as_str().and_then(|s|s.parse::<std::net::IpAddr>().ok()).is_some_and(|ip|ip.is_loopback())),"addresses":addresses})).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod content_origin_tests {
+    use super::*;
+    #[test]
+    fn content_passwords_require_real_tls_or_exact_local_host_and_peer() {
+        fn allowed(scheme: &'static str, host: &str, peer: &str) -> bool {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", host.parse().unwrap());
+            // Forwarding claims do not alter the listener's transport evidence.
+            headers.insert("x-forwarded-proto", "https".parse().unwrap());
+            headers.insert("x-forwarded-for", "127.0.0.1".parse().unwrap());
+            content_password_allowed(
+                &Connection {
+                    scheme,
+                    remote: peer.parse().unwrap(),
+                },
+                &headers,
+            )
+        }
+        for host in [
+            "localhost:12043",
+            "LOCALHOST:12043",
+            "127.0.0.1:12043",
+            "[::1]:12043",
+            "[0:0:0:0:0:0:0:1]:12043",
+        ] {
+            for peer in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+                assert!(allowed("http", host, peer));
+            }
+            for peer in ["192.0.2.1", "127.0.0.2", "::ffff:127.0.0.2"] {
+                assert!(!allowed("http", host, peer));
+            }
+        }
+        for host in [
+            "example.test",
+            "127.0.0.2",
+            "localhost.example.test",
+            "[::ffff:127.0.0.1]",
+        ] {
+            assert!(!allowed("http", host, "127.0.0.1"));
+            assert!(allowed("https", host, "192.0.2.1"));
+        }
+        assert!(!allowed("ws", "localhost", "127.0.0.1"));
+        let connection = Connection {
+            scheme: "http",
+            remote: "127.0.0.1".parse().unwrap(),
+        };
+        let mut headers = HeaderMap::new();
+        assert!(!content_password_allowed(&connection, &headers));
+        headers.append("host", "localhost".parse().unwrap());
+        headers.append("host", "localhost".parse().unwrap());
+        assert!(!content_password_allowed(&connection, &headers));
+    }
 }

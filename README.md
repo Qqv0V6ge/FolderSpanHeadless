@@ -19,6 +19,8 @@ target/release/folderspan-headless-rust --reset-web-ui-key
 
 账号库 storage-accounts.json 现为认证加密信封；该库还保存含临时会话 URL、任务/连接绑定和确认偏移的受保护上传记录，管理接口只返回不含秘密的上传状态。主密钥在同目录的受限文件 storage-account-key.bin。备份需一并保管，这不提供硬件保护。旧 Rust 预览的有效明文库会原地升级，不读取 JVM 状态。
 
+密码位置已接通初始化、解锁、认证历史与逻辑文件操作，以及绑定任务/身份的私有暂存、密文上传和认证后原子发布；四组 JVM/Rust 互通和失败恢复在 Linux 受控对端通过。内容密钥与恢复记录保存在上述独立加密库，重启后须重新输入内容密码解锁；认证元数据不隐藏文件名。完整 Web 和最终跨平台复验仍在进行。
+
 支持 `--data-dir`、`--web-root`、`--port`（默认 12043）。初次运行及轮换时仅显示一次管理密钥，磁盘只保存其哈希。TLS 使用独立持久化自签名证书。默认数据目录为系统本地数据目录下的 `FolderSpanHeadlessRust`，不读取/迁移 JVM 设置；同时锁定 JVM 的 instance.lock 保留互斥语义。
 
 ```sh
