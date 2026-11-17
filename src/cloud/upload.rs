@@ -232,7 +232,7 @@ impl Cloud {
         );
         Ok(url)
     }
-    async fn begin_upload(
+    pub(super) async fn begin_upload(
         &self,
         parent: &Node,
         name: &str,
@@ -423,7 +423,7 @@ impl Cloud {
         );
         Ok(data)
     }
-    fn parse_file(&self, value: &Value) -> Result<Node> {
+    pub(super) fn parse_file(&self, value: &Value) -> Result<Node> {
         ensure!(
             value.get(".tag").is_none_or(|v| v == "file"),
             ResourceUnavailable("Dropbox returned a non-file upload result")
@@ -638,9 +638,24 @@ impl Cloud {
             reference: reference.cloned(),
         };
         let (parent, name, existing) = self.upload_target(&target).await?;
-        let mut session = self
+        let session = self
             .begin_upload(&parent, &name, existing.as_ref(), size, &target, None)
             .await?;
+        let stream =
+            futures_util::stream::poll_fn(move |cx| input.poll_recv(cx).map(|part| part.map(Ok)));
+        self.upload_session_stream(session, stream, consumed).await
+    }
+    pub(super) async fn upload_session_stream<S>(
+        &self,
+        mut session: UploadSession,
+        mut input: S,
+        consumed: Arc<AtomicU64>,
+    ) -> Result<bool>
+    where
+        S: futures_util::Stream<Item = Result<Vec<u8>>> + Unpin,
+    {
+        use futures_util::StreamExt;
+        let size = session.size;
         let mut pending = Vec::new();
         let mut position = 0;
         let mut loaded = 0i64;
@@ -652,7 +667,7 @@ impl Cloud {
             let mut bytes = Vec::with_capacity(4 * 1024 * 1024);
             while bytes.len() < 4 * 1024 * 1024 && !ended {
                 if position == pending.len() {
-                    match input.recv().await {
+                    match input.next().await.transpose()? {
                         None => {
                             ensure!(
                                 loaded == size,
@@ -704,7 +719,7 @@ impl Cloud {
             position == pending.len(),
             ResourceUnavailable("Storage upload length exceeded")
         );
-        while let Some(part) = input.recv().await {
+        while let Some(part) = input.next().await.transpose()? {
             ensure!(
                 part.is_empty(),
                 ResourceUnavailable("Storage upload length exceeded")
@@ -761,10 +776,34 @@ impl Cloud {
                 dropbox_header(&json!({"path":node.id})).parse()?,
             );
         }
+        self.read_media(
+            &target,
+            size,
+            &headers,
+            output,
+            self.backend == Backend::Google,
+        )
+        .await
+    }
+    pub(super) async fn read_media(
+        &self,
+        target: &Url,
+        size: i64,
+        headers: &reqwest::header::HeaderMap,
+        output: &mpsc::Sender<DownloadPart>,
+        allow_redirect: bool,
+    ) -> Result<()> {
         let mut delivered = false;
         for attempt in 0..3 {
             let result = self
-                .read_download(&target, size, &headers, output, &mut delivered)
+                .read_download(
+                    target,
+                    size,
+                    headers,
+                    output,
+                    allow_redirect,
+                    &mut delivered,
+                )
                 .await;
             match result {
                 Err(error)
@@ -787,6 +826,7 @@ impl Cloud {
         size: i64,
         headers: &reqwest::header::HeaderMap,
         output: &mpsc::Sender<DownloadPart>,
+        allow_redirect: bool,
         delivered: &mut bool,
     ) -> Result<()> {
         let mut current = target.clone();
@@ -821,7 +861,8 @@ impl Cloud {
                         .to_str()?,
                 )?;
                 ensure!(
-                    self.backend == Backend::Google
+                    allow_redirect
+                        && self.backend == Backend::Google
                         && next.scheme() == "https"
                         && (next.origin() == target.origin()
                             || next

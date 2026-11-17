@@ -100,7 +100,7 @@ pub(crate) struct ShareRequest {
     pub expires_at: Option<i64>,
 }
 impl ShareRequest {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             !self.role.trim().is_empty()
                 && self.role.encode_utf16().count() <= 128
@@ -204,6 +204,7 @@ impl Client {
         output: &mpsc::Sender<DownloadPart>,
     ) -> Result<()> {
         match self {
+            Self::OfficialCloud(c) => c.read_version(version, output).await,
             Self::Nextcloud(c) => c.read_version(version, output).await,
             Self::Seafile(c) => c.read_version(version, output).await,
             _ => Err(PlatformFailure.into()),
@@ -211,6 +212,7 @@ impl Client {
     }
     async fn versions(&self, path: &Path, cursor: Option<&str>) -> Result<Value> {
         match self {
+            Self::OfficialCloud(c) => c.versions(path, cursor).await,
             Self::Nextcloud(c) => c.versions(path, cursor).await,
             Self::Seafile(c) => c.versions(path, cursor).await,
             _ => Err(PlatformFailure.into()),
@@ -218,6 +220,7 @@ impl Client {
     }
     async fn restore_version(&self, v: &Version, confirmed: bool) -> Result<Entry> {
         match self {
+            Self::OfficialCloud(c) => c.restore_version(v, confirmed).await,
             Self::Nextcloud(c) => c.restore_version(v, confirmed).await,
             Self::Seafile(c) => c.restore_version(v, confirmed).await,
             _ => Err(PlatformFailure.into()),
@@ -225,6 +228,7 @@ impl Client {
     }
     async fn shares(&self, path: &Path, cursor: Option<&str>) -> Result<Value> {
         match self {
+            Self::OfficialCloud(c) => c.shares(path, cursor).await,
             Self::Nextcloud(c) => c.shares(path, cursor).await,
             Self::Seafile(c) => c.shares(path, cursor).await,
             _ => Err(PlatformFailure.into()),
@@ -238,6 +242,7 @@ impl Client {
         cancel: &CancellationToken,
     ) -> Result<Share> {
         match self {
+            Self::OfficialCloud(c) => c.create_share(path, r, confirmed, cancel).await,
             Self::Nextcloud(c) => c.create_share(path, r, confirmed, cancel).await,
             Self::Seafile(c) => c.create_share(path, r, confirmed, cancel).await,
             _ => Err(PlatformFailure.into()),
@@ -245,6 +250,7 @@ impl Client {
     }
     async fn revoke_share(&self, share: &Share) -> Result<()> {
         match self {
+            Self::OfficialCloud(c) => c.revoke_share(share).await,
             Self::Nextcloud(c) => c.revoke_share(share).await,
             Self::Seafile(c) => c.revoke_share(share).await,
             _ => Err(PlatformFailure.into()),

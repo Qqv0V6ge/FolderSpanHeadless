@@ -276,3 +276,14 @@ Google 使用 256 KiB 对齐的 resumable PUT 与 Range 确认；Dropbox 使用 
 这些是合成服务契约证据，不代表真实云服务、浏览器、全部权限组合或最终跨平台验收。两家官方云盘历史版本和原生分享尚未接通；3.6 总项保持未完成。文件内容加密仍未实现；账号/上传记录加密不等同于内容加密。Linux 阶段之外的源码复验继续排在最终六目标验收。
 
 进一步使用隔离的 JVM Preferences 和 Rust 受限目录执行进程退出/重新启动，四组合均重新查询并恢复已保存上传，见 .cache/shared-cloud-provider-restart.log。Rust 默认全量为 109 项通过；测试桥单独运行，默认忽略，不计入该数。
+
+
+## 官方云盘历史版本及原生分享（2026-11-17）
+
+继续在同一 Linux 目录完成 Google Drive/Dropbox 的历史版本和原生分享；复用现有 provider、受保护上传、流式长度检查和分享补偿机制，没有新增 Cargo 依赖。版本页绑定账号/连接/根与稳定文件 ID；Google 读取要求 keepForever，恢复需明确确认并保留版本，完成后校验 MD5；Dropbox 用选定文件 ID 和当前 rev 的条件上传恢复，并校验身份、长度和可用的 content_hash。版本复制用两个 64 KiB 通道槽与既有有界上传流，没有整文件暂存。版本读取保留固定源的重定向策略。
+
+原生分享保留 Google reader/commenter/writer、继承/owner 不可撤销、邀请过期/文件夹角色约束及公开链接 URL；Dropbox 保留 viewer/editor、链接/成员分页、权限探测、邮件/账号/群组选择器和精确撤销。创建需确认收件人/角色，重复邀请先拒绝。仅当服务明确标识新 permission/link/成功单一邀请时进行有界补偿；无法识别或返回既有 ID 时不盲撤销。撤销后重新查询，无法确认消失时返回冲突。收件人按固定源的简单 Unicode 忽略大小写匹配，不把多字符名称折叠为同一人。
+
+tools/cloud_parity.py 在固定 JVM/Rust × 两家云盘四组合均通过：分页/修订绑定、保留/确认/目录差异、根外拒绝、恢复后内容与校验、分享/邀请/重复、owner/连接/角色撤销保护、错误新权限回滚、既有/未知 ID 不撤销、回滚失败及删除仍可见冲突；并继续覆盖基础 I/O、续传和进程重启恢复。日志为 .cache/shared-cloud-sharing-initial.log。新增默认历史/分享/Unicode 收件人回归通过；全部默认回归、普通/Pro 严格 Clippy 和 release 构建通过（.cache/test-cloud-advanced-all.log、clippy-cloud-advanced.log、clippy-cloud-advanced-pro.log、build-cloud-advanced.log）。
+
+任务 3.6 完成实现及受控契约验证。真实服务和所有浏览器/平台闭环仍在总验收中跟踪。文件内容加密尚未完成，3.7 保持未完成。

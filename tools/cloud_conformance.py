@@ -159,4 +159,112 @@ def cloud(bridge, protocol):
             state.mode = "evil-redirect"
             bridge.call("download", status=409, path=path("/same.txt", "B"), size=7)
         state.mode = ""
+        versions(bridge, protocol, state)
+        shares(bridge, protocol, state)
         assert not state.failures, state.failures
+
+def versions(bridge, protocol, state):
+    prefix = "id:" if protocol == "Dropbox" else ""
+    path = {"path": "/same.txt", "reference": {"id": prefix+"B", "parentId": prefix+"R"}}
+    page = bridge.call("versions", path=path)
+    assert len(page["entries"]) == 1 and page["nextCursor"] is not None
+    version = page["entries"][0]
+    assert version["size"] == 8 and version["file"]["reference"]["id"] == prefix+"B"
+    assert json.loads(version["connectionBinding"]) == [
+        protocol, "official_fixture_account_123456", "fixture", prefix+"R" if prefix else "root", ""]
+    second = bridge.call("versions", path=path, cursor=page["nextCursor"])
+    assert len(second["entries"]) == 1 and second["nextCursor"] is None
+    bridge.call("versions", status=400, path=path, cursor="")
+    directory = {"path": "/target", "reference": {"id": prefix+"P"}}
+    bridge.call("versions", status=400 if protocol == "GoogleDrive" else 500, path=directory)
+    bridge.call("version-read", status=400, version={**version, "connectionBinding": "other"})
+    bridge.call("version-restore", status=400, version=version, confirmed=False)
+    forged = {**version, "file": {"path": "/outside", "reference": {"id": prefix+"O"}}}
+    bridge.call("version-read", status=409, version=forged)
+    if protocol == "GoogleDrive":
+        bridge.call("version-read", status=409, version=version)
+    else:
+        assert base64.b64decode(bridge.call("version-read", version=version)) == b"previous"
+    restored = bridge.call("version-restore", version=version, confirmed=True)
+    assert restored["reference"]["id"] == prefix+"B" and restored["size"] == 8
+    assert base64.b64decode(bridge.call("version-read", version=version)) == b"previous"
+    assert base64.b64decode(bridge.call("download", path=path, size=8)) == b"previous"
+    state.mode = "restore-wrong-checksum"
+    bridge.call("version-restore", status=409, version=version, confirmed=True)
+    state.mode = ""
+
+def shares(bridge, protocol, state):
+    prefix = "id:" if protocol == "Dropbox" else ""
+    path = {"path": "/same.txt", "reference": {"id": prefix+"B", "parentId": prefix+"R"}}
+    role = "reader" if protocol == "GoogleDrive" else "viewer"
+    def listing():
+        entries, cursor, seen = [], None, set()
+        for _ in range(100):
+            page = bridge.call("shares", path=path, **({"cursor": cursor} if cursor is not None else {}))
+            entries += page["entries"]
+            cursor = page["nextCursor"]
+            if cursor is None: return entries
+            assert cursor not in seen
+            seen.add(cursor)
+        raise AssertionError("share cursor limit")
+    def create(request, status=200, confirmed=True):
+        return bridge.call("share-create", status=status, path=path, request=request, confirmed=confirmed)
+    def revoke(share, status=200):
+        return bridge.call("share-revoke", status=status, share=share)
+    owner = next(s for s in listing() if s["role"] == "owner")
+    assert owner["canRevoke"] is False
+    revoke(owner, 400)
+    request = {"kind": "LINK", "role": role}
+    create(request, 400, False)
+    create({**request, "role": "owner"}, 400)
+    expiry = int(time.time()*1000)+120000
+    if protocol == "GoogleDrive": create({**request, "expiresAt": expiry}, 400)
+    link = create(request if protocol == "GoogleDrive" else {**request, "expiresAt": expiry})
+    assert link["kind"] == "LINK" and link["role"] == role and link["url"]
+    revoke({**link, "connectionBinding": "other"}, 400)
+    revoke({**link, "canRevoke": False}, 400)
+    revoke({**link, "role": "owner"}, 400)
+    assert any(s["id"] == link["id"] and s["kind"] == "LINK" for s in listing())
+    revoke(link)
+    invite_request = {"kind": "INVITATION", "role": "writer" if protocol == "GoogleDrive" else "viewer",
+                      "recipient": "Guest@Example.test"}
+    if protocol == "GoogleDrive": invite_request["expiresAt"] = expiry
+    invitation = create(invite_request)
+    assert invitation["kind"] == "INVITATION" and invitation["recipient"].lower() == "guest@example.test"
+    create({**invite_request, "recipient": "guest@example.test"}, 400)
+    revoke(invitation)
+    before = len(state.share_deletes)
+    state.mode = "share-wrong-role"
+    create(request, 409)
+    assert len(state.share_deletes) == before+1
+    state.mode = ""
+    assert not any(s["kind"] == "LINK" for s in listing())
+    if protocol == "GoogleDrive":
+        before = len(state.share_deletes)
+        state.mode = "share-existing-id"
+        create(request, 409)
+        assert len(state.share_deletes) == before
+        state.mode = ""
+        assert any(s["id"] == "owner" and s["role"] == "owner" for s in listing())
+    before = len(state.share_deletes)
+    state.mode = "share-unknown-identity"
+    create(request, 400)
+    assert len(state.share_deletes) == before
+    state.mode = ""
+    for share in listing():
+        if share["kind"] == "LINK": revoke(share)
+    state.mode = "share-rollback-failed"
+    create(request, 409)
+    state.mode = ""
+    for share in listing():
+        if share["kind"] == "LINK": revoke(share)
+    link = create(request)
+    before = len(state.share_deletes)
+    state.mode = "share-still-visible"
+    revoke(link, 409)
+    assert len(state.share_deletes) == before+1
+    state.mode = ""
+    revoke(link)
+    state.mode = "share-permission-denied"
+    bridge.call("shares", status=500, path=path)
+    state.mode = ""

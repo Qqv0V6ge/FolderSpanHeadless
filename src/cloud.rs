@@ -1,4 +1,6 @@
+mod sharing;
 mod upload;
+mod versions;
 use crate::{
     http_directory::client,
     networks::{DownloadPart, Entry, advanced::Path, safe_segment},
@@ -118,6 +120,14 @@ fn dropbox_header(value: &Value) -> String {
     result
 }
 impl Cloud {
+    async fn selected(&self, path: &Path, file_only: bool) -> Result<Node> {
+        let value = self.resolve(path, &self.root().await?).await?;
+        ensure!(
+            !value.symbolic_link && (!file_only || !value.directory),
+            "Select a regular storage file"
+        );
+        Ok(value)
+    }
     pub fn new(protocol: &str, extras: &Value, store: Arc<Storage>) -> Result<Self> {
         let backend = match protocol {
             "GoogleDrive" => Backend::Google,
@@ -201,6 +211,14 @@ impl Cloud {
         }
         let response = request.send().await.context(PlatformFailure)?;
         read_json(success(response)?, 8 * 1024 * 1024).await
+    }
+    async fn empty(&self, method: Method, url: Url, body: Option<Value>) -> Result<()> {
+        let mut request = self.request(method, url).await?;
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        success(request.send().await.context(PlatformFailure)?)?;
+        Ok(())
     }
     async fn read_json(&self, method: Method, url: Url, body: Option<Value>) -> Result<Value> {
         for attempt in 0..3 {

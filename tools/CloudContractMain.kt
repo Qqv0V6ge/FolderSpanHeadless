@@ -129,6 +129,24 @@ fun main() = runBlocking {
                         sessions[handle] = next
                         state(next, handle)
                     }
+                    "versions" -> json.encodeToJsonElement(provider!!.listVersions(path(input), input["cursor"]?.jsonPrimitive?.contentOrNull).getOrThrow())
+                    "version-read" -> {
+                        val version = json.decodeFromJsonElement<StorageVersion>(input["version"]!!)
+                        val bytes = ByteArrayOutputStream()
+                        provider!!.readVersion(version) { part, _ -> bytes.write(part); Result.success(Unit) }.getOrThrow()
+                        JsonPrimitive(Base64.getEncoder().encodeToString(bytes.toByteArray()))
+                    }
+                    "version-restore" -> json.encodeToJsonElement(provider!!.restoreVersion(
+                        json.decodeFromJsonElement<StorageVersion>(input["version"]!!),
+                        input["confirmed"]?.jsonPrimitive?.booleanOrNull == true).getOrThrow())
+                    "shares" -> json.encodeToJsonElement(provider!!.listShares(path(input), input["cursor"]?.jsonPrimitive?.contentOrNull).getOrThrow())
+                    "share-create" -> json.encodeToJsonElement(provider!!.createShare(path(input),
+                        json.decodeFromJsonElement<StorageShareRequest>(input["request"]!!),
+                        input["confirmed"]?.jsonPrimitive?.booleanOrNull == true).getOrThrow())
+                    "share-revoke" -> {
+                        provider!!.revokeShare(json.decodeFromJsonElement<StorageShare>(input["share"]!!)).getOrThrow()
+                        buildJsonObject {}
+                    }
                     "owner" -> JsonPrimitive(store.ownerRuntimeId)
                     "persistence-save" -> {
                         store.save(input["taskKey"]!!.jsonPrimitive.long, reference(input), sessions[input["handle"]!!.jsonPrimitive.content]!!)

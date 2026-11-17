@@ -534,6 +534,50 @@ async fn contract_call(
             sessions.insert(handle.into(), next);
             state
         }
+        "versions" => cloud.versions(&path, input["cursor"].as_str()).await?,
+        "version-read" => {
+            let version = serde_json::from_value(input["version"].clone())?;
+            let (tx, mut rx) = mpsc::channel(1);
+            let read = async {
+                let result = cloud.read_version(&version, &tx).await;
+                drop(tx);
+                result
+            };
+            let consume = async {
+                let mut bytes = Vec::new();
+                while let Some(part) = rx.recv().await {
+                    bytes.extend(part?.0);
+                }
+                Ok::<_, anyhow::Error>(bytes)
+            };
+            let (_, bytes) = tokio::try_join!(read, consume)?;
+            json!(STANDARD.encode(bytes))
+        }
+        "version-restore" => serde_json::to_value(
+            cloud
+                .restore_version(
+                    &serde_json::from_value(input["version"].clone())?,
+                    input["confirmed"].as_bool().unwrap_or(false),
+                )
+                .await?,
+        )?,
+        "shares" => cloud.shares(&path, input["cursor"].as_str()).await?,
+        "share-create" => serde_json::to_value(
+            cloud
+                .create_share(
+                    &path,
+                    &serde_json::from_value(input["request"].clone())?,
+                    input["confirmed"].as_bool().unwrap_or(false),
+                    &tokio_util::sync::CancellationToken::new(),
+                )
+                .await?,
+        )?,
+        "share-revoke" => {
+            cloud
+                .revoke_share(&serde_json::from_value(input["share"].clone())?)
+                .await?;
+            json!({})
+        }
         "owner" => json!(cloud.store.upload_owner()?),
         "persistence-save" => {
             let session = sessions
@@ -660,6 +704,120 @@ async fn cloud_final_transport_disconnect_keeps_queryable_state_without_replayin
                 } else {
                     Status::Uncertain
                 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn cloud_history_pages_bind_revisions_require_confirmation_and_verify_restored_bytes() {
+    for protocol in ["GoogleDrive", "Dropbox"] {
+        let peer = Peer::start();
+        let directory = tempfile::tempdir().unwrap();
+        let cloud = peer.cloud(protocol, directory.path());
+        let path = Path {
+            path: "/same.txt".into(),
+            reference: Some(selected(&cloud, "B", "R")),
+        };
+        let page = cloud.versions(&path, None).await.unwrap();
+        let version: crate::networks::advanced::Version =
+            serde_json::from_value(page["entries"][0].clone()).unwrap();
+        let second = cloud
+            .versions(&path, page["nextCursor"].as_str())
+            .await
+            .unwrap();
+        assert!(second["nextCursor"].is_null());
+        let mut wrong = version.clone();
+        wrong.connection_binding = "other".into();
+        let (tx, _rx) = mpsc::channel(1);
+        assert!(cloud.read_version(&wrong, &tx).await.is_err());
+        assert!(cloud.restore_version(&version, false).await.is_err());
+        let result = cloud.restore_version(&version, true).await.unwrap();
+        assert_eq!(result.size, 8);
+        let (result, data) = download(&cloud, &path.path, 8, path.reference.as_ref()).await;
+        result.unwrap();
+        assert_eq!(data, b"previous");
+        peer.control(Some("restore-wrong-checksum")).await;
+        assert!(cloud.restore_version(&version, true).await.is_err());
+        assert!(
+            peer.control(None).await["failures"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[tokio::test]
+async fn cloud_native_shares_keep_owner_bindings_and_compensate_only_identified_new_grants() {
+    use crate::networks::advanced::{Share, ShareRequest};
+    use tokio_util::sync::CancellationToken;
+    for protocol in ["GoogleDrive", "Dropbox"] {
+        let peer = Peer::start();
+        let directory = tempfile::tempdir().unwrap();
+        let cloud = peer.cloud(protocol, directory.path());
+        let path = Path {
+            path: "/same.txt".into(),
+            reference: Some(selected(&cloud, "B", "R")),
+        };
+        let role = if protocol == "GoogleDrive" {
+            "reader"
+        } else {
+            "viewer"
+        };
+        let request: ShareRequest =
+            serde_json::from_value(json!({"kind":"LINK","role":role})).unwrap();
+        let link = cloud
+            .create_share(&path, &request, true, &CancellationToken::new())
+            .await
+            .unwrap();
+        let mut wrong = link.clone();
+        wrong.connection_binding = "other".into();
+        assert!(cloud.revoke_share(&wrong).await.is_err());
+        cloud.revoke_share(&link).await.unwrap();
+        let invite: ShareRequest = serde_json::from_value(
+            json!({"kind":"INVITATION","role":role,"recipient":"Guest@Example.test"}),
+        )
+        .unwrap();
+        let share = cloud
+            .create_share(&path, &invite, true, &CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(
+            cloud
+                .create_share(&path, &invite, true, &CancellationToken::new())
+                .await
+                .is_err()
+        );
+        cloud.revoke_share(&share).await.unwrap();
+        peer.control(Some("share-wrong-role")).await;
+        assert!(
+            cloud
+                .create_share(&path, &request, true, &CancellationToken::new())
+                .await
+                .is_err()
+        );
+        peer.control(Some("")).await;
+        let mut cursor = None::<String>;
+        loop {
+            let page = cloud.shares(&path, cursor.as_deref()).await.unwrap();
+            let entries: Vec<Share> = serde_json::from_value(page["entries"].clone()).unwrap();
+            assert!(
+                entries
+                    .iter()
+                    .all(|s| s.kind != crate::networks::advanced::ShareKind::Link)
+            );
+            if let Some(next) = page["nextCursor"].as_str() {
+                cursor = Some(next.into());
+            } else {
+                break;
+            }
+        }
+        cloud.store.finish_cleanup().await;
+        assert!(
+            peer.control(None).await["failures"]
+                .as_array()
+                .unwrap()
+                .is_empty()
         );
     }
 }
