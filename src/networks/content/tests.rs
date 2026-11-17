@@ -291,7 +291,9 @@ async fn contract_bridge() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelled_blocking_file_work_finishes_before_context_cleanup() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary =
+        tempfile::tempdir_in(crate::config::canonical_path(&std::env::temp_dir()).unwrap())
+            .unwrap();
     let root = temporary.path();
     let store = Storage::load(root).unwrap();
     let session = Session::new(root).unwrap();
