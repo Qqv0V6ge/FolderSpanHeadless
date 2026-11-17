@@ -297,3 +297,9 @@ tools/cloud_parity.py 在固定 JVM/Rust × 两家云盘四组合均通过：分
 python3 tools/content_crypto_parity.py --java-home /home/webb/.jdks/corretto-17.0.20.1 通过固定 JVM 与 Rust 两个方向的四种格式检查，以及上游独立 Node v1/v2 向量。JVM 外部测试桥调用未修改的固定 core-jvm.jar；Rust 桥只编入测试，默认忽略且需明确环境开关。包含空文件、整块、多块、Unicode/emoji/NUL 密码及失败时不发布。日志 .cache/shared-content-crypto-initial.log。
 
 全量 cargo test --locked 为 117 项通过；另新增私有路径类型/权限回归通过。cargo fmt、严格 Clippy、Python 编译和 git diff --check 通过。证据 .cache/test-content-crypto-all.log、test-private-permissions.log、clippy-content-crypto-final.log。密码位置发现/初始化、认证历史、逻辑视图、Web 路由、暂存身份与不确定写恢复尚未接通，不能据此宣布内容加密可用。当前 Web 契约使用位置密码，旧恢复文件 Web 接口保持不可用；旧格式只用于互通原语。
+
+## 2026-11-17 Windows 私有 ACL 与认证发布
+
+Windows DESKTOP-2VFG8ON，目录 C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust，源码 4c7fd14 加本次 src/private_windows.rs 修复。原生独立探针对十组访问权/保护标志组合验证：仅 WRITE_DAC（含 FILE_READ_ATTRIBUTES）句柄的 SetSecurityInfo 返回错误 5，增加 READ_CONTROL 后成功；实现据此请求 WRITE_DAC | READ_CONTROL | FILE_READ_ATTRIBUTES，保留 no-follow/reparse 检查，并给失败阶段添加上下文。
+
+cargo test --offline --locked --lib config::tests 为 2 项通过；cargo test --offline --locked --lib content_crypto:: 为 5 项通过、1 个测试桥默认忽略。cargo clippy --offline --locked --all-targets -- -D warnings 通过。tools/check_windows_content_acl.ps1 在同一测试可执行文件上验证真实加密/解密替换：明文正确，输出 DACL 受保护、不继承、恰好一条当前用户 FullControl Allow 规则。合成测试目录已清理。日志 .cache/windows-private-permissions-final.log、windows-content-crypto-final.log、windows-crypto-clippy.log。这只确认本次 Windows x64 格式/权限行为，不替代其余平台与完整 Web 验收。

@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     fs::OpenOptions,
     os::windows::{
@@ -20,18 +20,20 @@ use windows_sys::Win32::{
     },
     Storage::FileSystem::{
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        WRITE_DAC,
+        FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
 
 pub(crate) fn restrict(path: &Path, directory: bool) -> Result<()> {
+    // Windows 10 SetSecurityInfo also reads the current descriptor when replacing its DACL.
     let file = OpenOptions::new()
         .read(true)
-        .access_mode(WRITE_DAC)
+        .access_mode(WRITE_DAC | READ_CONTROL | FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)?;
-    let meta = file.metadata()?;
+        .open(path)
+        .context("open private ACL handle")?;
+    let meta = file.metadata().context("inspect private ACL handle")?;
     ensure!(
         meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
             && if directory {
@@ -43,7 +45,7 @@ pub(crate) fn restrict(path: &Path, directory: bool) -> Result<()> {
     );
     let mut token = ptr::null_mut();
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return Err(std::io::Error::last_os_error().into());
+        return Err(std::io::Error::last_os_error()).context("read current-user token");
     }
     let result = (|| -> Result<()> {
         let mut size = 0;
@@ -59,7 +61,7 @@ pub(crate) fn restrict(path: &Path, directory: bool) -> Result<()> {
             GetTokenInformation(token, TokenUser, data.as_mut_ptr().cast(), size, &mut size)
         } == 0
         {
-            return Err(std::io::Error::last_os_error().into());
+            return Err(std::io::Error::last_os_error()).context("read current-user token");
         }
         let user = unsafe { &*data.as_ptr().cast::<TOKEN_USER>() };
         let entry = EXPLICIT_ACCESS_W {
@@ -81,7 +83,8 @@ pub(crate) fn restrict(path: &Path, directory: bool) -> Result<()> {
         let mut acl = ptr::null_mut();
         let code = unsafe { SetEntriesInAclW(1, &entry, ptr::null(), &mut acl) };
         if code != 0 {
-            return Err(std::io::Error::from_raw_os_error(code as i32).into());
+            return Err(std::io::Error::from_raw_os_error(code as i32))
+                .context("build current-user private ACL");
         }
         let code = unsafe {
             SetSecurityInfo(
@@ -98,7 +101,8 @@ pub(crate) fn restrict(path: &Path, directory: bool) -> Result<()> {
             LocalFree(acl.cast());
         }
         if code != 0 {
-            return Err(std::io::Error::from_raw_os_error(code as i32).into());
+            return Err(std::io::Error::from_raw_os_error(code as i32))
+                .context("set current-user private ACL");
         }
         Ok(())
     })();
