@@ -13,7 +13,7 @@ use russh::{
     client,
     keys::{
         self, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
-        ssh_key::known_hosts::{Entry as KnownEntry, HostPatterns, KnownHosts, Marker},
+        ssh_key::known_hosts::{HostPatterns, KnownHosts, Marker},
     },
 };
 use serde::Deserialize;
@@ -59,7 +59,7 @@ pub struct Sftp {
     host: String,
     port: u16,
     credentials: Arc<Credentials>,
-    known: Option<Arc<Vec<KnownEntry>>>,
+    known: Option<Arc<Vec<KnownPin>>>,
     session: Weak<Session>,
     callback: String,
 }
@@ -79,18 +79,93 @@ struct Connection {
     _guard: Guard,
     copy: bool,
 }
+
+struct KnownPin {
+    patterns: HostPatterns,
+    marker: Option<Marker>,
+    public: keys::PublicKey,
+    certificate: Option<Vec<u8>>,
+}
+impl KnownPin {
+    fn parse(line: &str) -> Option<Self> {
+        if let Some(Ok(entry)) = KnownHosts::new(line).next() {
+            return Some(Self {
+                patterns: entry.host_patterns().clone(),
+                marker: entry.marker().cloned(),
+                public: entry.public_key().clone(),
+                certificate: None,
+            });
+        }
+        let mut words = line.split_whitespace();
+        let first = words.next()?;
+        let (marker, patterns) = if first.starts_with('@') {
+            (Some(first.parse::<Marker>().ok()?), words.next()?)
+        } else {
+            (None, first)
+        };
+        let algorithm = words.next()?;
+        let value = words.next()?;
+        let certificate = keys::Certificate::from_openssh(&format!("{algorithm} {value}")).ok()?;
+        Some(Self {
+            patterns: patterns.parse().ok()?,
+            marker,
+            public: keys::PublicKey::new(certificate.public_key().clone(), ""),
+            certificate: Some(certificate.to_bytes().ok()?),
+        })
+    }
+    fn matches(&self, key: &PublicKeyOrCertificate) -> Result<bool> {
+        if self.public.key_data() != key.public_key().key_data() {
+            return Ok(false);
+        }
+        Ok(match (&self.certificate, key.certificate()) {
+            (None, None) => true,
+            (Some(expected), Some(certificate)) => *expected == certificate.to_bytes()?,
+            _ => false,
+        })
+    }
+}
+fn verify_certificate(certificate: &keys::Certificate, host: &str) -> Result<()> {
+    ensure!(
+        certificate.cert_type() == keys::ssh_key::certificate::CertType::Host,
+        PlatformFailure
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| PlatformFailure)?
+        .as_secs();
+    ensure!(
+        certificate.valid_after() <= now
+            && now < certificate.valid_before()
+            && certificate.critical_options().is_empty()
+            && certificate
+                .valid_principals()
+                .iter()
+                .any(|p| glob(p, host, false)),
+        PlatformFailure
+    );
+    // Authority trust still requires the exact certificate pin or approval below.
+    certificate
+        .verify_signature()
+        .map_err(|_| PlatformFailure)?;
+    Ok(())
+}
 struct Handler {
     owner: Sftp,
     cancel: CancellationToken,
 }
-fn glob(pattern: &str, host: &str) -> bool {
-    let (p, h) = (pattern.as_bytes(), host.as_bytes());
+fn glob(pattern: &str, host: &str, ignore_case: bool) -> bool {
+    let (p, h) = (
+        pattern.chars().collect::<Vec<_>>(),
+        host.chars().collect::<Vec<_>>(),
+    );
     let (mut i, mut j, mut star, mut back) = (0, 0, None, 0);
     while j < h.len() {
-        if i < p.len() && (p[i] == b'?' || p[i].eq_ignore_ascii_case(&h[j])) {
+        if i < p.len()
+            && (p[i] == '?' || p[i] == h[j] || ignore_case && p[i].eq_ignore_ascii_case(&h[j]))
+        {
             i += 1;
             j += 1;
-        } else if i < p.len() && p[i] == b'*' {
+        } else if i < p.len() && p[i] == '*' {
             star = Some(i);
             i += 1;
             back = j;
@@ -102,7 +177,7 @@ fn glob(pattern: &str, host: &str) -> bool {
             return false;
         }
     }
-    while i < p.len() && p[i] == b'*' {
+    while i < p.len() && p[i] == '*' {
         i += 1;
     }
     i == p.len()
@@ -130,10 +205,10 @@ fn hosts_match(patterns: &HostPatterns, host: &str, port: u16) -> bool {
                     .unwrap_or((false, pattern.as_str()));
                 let matched = if let Some(bracketed) = pattern.strip_prefix('[') {
                     bracketed.rsplit_once("]:").is_some_and(|(name, p)| {
-                        p.parse::<u16>().ok() == Some(port) && glob(name, host)
+                        p.parse::<u16>().ok() == Some(port) && glob(name, host, true)
                     })
                 } else {
-                    port == 22 && glob(pattern, host)
+                    port == 22 && glob(pattern, host, true)
                 };
                 if matched && negated {
                     return false;
@@ -147,27 +222,29 @@ fn hosts_match(patterns: &HostPatterns, host: &str, port: u16) -> bool {
 impl client::Handler for Handler {
     type Error = anyhow::Error;
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool> {
-        let public = key.public_key();
+        if let Some(certificate) = key.certificate() {
+            verify_certificate(certificate, &self.owner.host)?;
+        }
         if let Some(known) = &self.owner.known {
             let mut accepted = false;
             for entry in known
                 .iter()
-                .filter(|e| hosts_match(e.host_patterns(), &self.owner.host, self.owner.port))
+                .filter(|e| hosts_match(&e.patterns, &self.owner.host, self.owner.port))
             {
-                if entry.public_key().key_data() == public.key_data() {
-                    if matches!(entry.marker(), Some(Marker::Revoked)) {
-                        return Ok(false);
-                    }
-                    if entry.marker().is_none() {
-                        accepted = true;
-                    }
+                if entry.public.key_data() == key.public_key().key_data()
+                    && matches!(entry.marker, Some(Marker::Revoked))
+                {
+                    return Ok(false);
+                }
+                if entry.marker.is_none() && entry.matches(key)? {
+                    accepted = true;
                 }
             }
-            return Ok(accepted && key.certificate().is_none());
+            return Ok(accepted);
         }
         let encoded = match key {
             PublicKeyOrCertificate::Certificate(c) => c.to_bytes()?,
-            _ => public.to_bytes()?,
+            _ => key.public_key().to_bytes()?,
         };
         let fingerprint = format!("SHA256:{}", STANDARD_NO_PAD.encode(Sha256::digest(encoded)));
         let session = self
@@ -218,8 +295,9 @@ impl Sftp {
                 .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let entries = KnownHosts::new(&normalized)
-                .filter_map(std::result::Result::ok)
+            let entries = normalized
+                .lines()
+                .filter_map(KnownPin::parse)
                 .collect::<Vec<_>>();
             ensure!(
                 !entries.is_empty(),
@@ -263,13 +341,32 @@ impl Sftp {
                 socket: socket.try_clone()?,
                 cancel: CancellationToken::new(),
             };
-            let config = client::Config {
+            let mut config = client::Config {
                 window_size: 256 * 1024,
                 maximum_packet_size: 64 * 1024,
                 channel_buffer_size: 1,
                 inactivity_timeout: Some(Duration::from_secs(300)),
                 ..Default::default()
             };
+            use keys::ssh_key::{Algorithm, EcdsaCurve, HashAlg};
+            config.preferred.host_key_certificates = std::borrow::Cow::Owned(vec![
+                Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP256,
+                },
+                Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP384,
+                },
+                Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP521,
+                },
+                Algorithm::Ed25519,
+                Algorithm::Rsa {
+                    hash: Some(HashAlg::Sha512),
+                },
+                Algorithm::Rsa {
+                    hash: Some(HashAlg::Sha256),
+                },
+            ]);
             let mut ssh = client::connect_stream(
                 Arc::new(config),
                 TcpStream::from_std(socket)?,

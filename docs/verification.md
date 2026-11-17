@@ -356,3 +356,14 @@ Dropbox/Nextcloud 的旧清单守卫改为 provider 直接读取所选根下的 
 tools/sftp_version_parity.py 使用同一真实 Apache 服务端分别强制四个版本，对固定生产 JVM provider 和 Rust provider 执行相同测试。八组全部通过中文/隐藏项、时间、空目录、符号链接拒绝、尾空白名称、复制/重命名/删除及 2 MiB 上传下载；日志 .cache/shared-sftp-versions-final.log。复用既有内容测试桥的 provider IO 与编译入口，不添加生产测试开关。Kotlin 夹具的 AuthorityException 映射按真实 WebUiRequestHandler 的 403 补齐。
 
 原有四项 SFTP v3 集成仍通过，五项 codec 向量覆盖富属性、64 位时间、亚秒、ACL、扩展、逐字节截断、类型不可猜测、版本范围及结束标志；完整默认回归 131 项通过、6 项默认忽略。默认/Pro 严格 Clippy 通过。证据 .cache/test-sftp-v3-after-version-negotiation.log、test-sftp-version-vectors.log、test-sftp-versions-all.log、clippy-sftp-versions.log、clippy-sftp-versions-pro.log。主机证书的协商/验证/固定仍在继续，3.4 不提前勾选。
+
+
+## 2026-11-17 SFTP 主机证书与网络宿主实现收尾
+
+SFTP 显式协商固定 JVM 首选的 ECDSA/Ed25519/RSA SHA-2 主机证书算法，复用已锁定 russh/ssh-key。证书必须为主机用途，处于有效期，签名有效，存在与连接主机匹配的 principal，且无未知 critical option。证书匹配区分大小写，普通 known_hosts 保留忽略 ASCII 大小写、哈希/端口和否定规则。显式固定比较完整证书，原始公钥或 CA 公钥不替代证书；无固定条目时仍需既有浏览器指纹审批。撤销公钥继续拒绝，不放宽已有保护。
+
+tools/sftp_certificate_parity.py 使用临时合成密钥、loopback 高端口的真实 OpenSSH，并强制只提供证书算法。固定 JVM/Rust 的九场景共 18 组通过：正确固定、更换证书、原始公钥误配、CA 公钥误配、错误主机名、过期、空 principal、未知 critical option、签名篡改。拒绝场景的服务端日志均无 Accepted publickey。每组先关闭两个宿主桥再终止自己的 SSH 对端；不修改系统 SSH 配置。证据 .cache/shared-sftp-certificates-final.log。复用桥抽取后，真实 Apache v3–v6 八组再次通过，见 .cache/shared-sftp-versions-after-certificates.log。
+
+默认 cargo test --locked --all-targets 为 131 项通过、8 项专项默认忽略；普通版和 FOLDERSPAN_STORAGE_BROKER_URL=https://broker.example.test 的 Pro 严格 Clippy 通过。日志 .cache/test-sftp-certificates-all.log、clippy-sftp-certificates.log、clippy-sftp-certificates-pro.log。新增 tests/jvm_lock_portable.rs 通过子进程调用生产 InstanceLock 与真实 Java FileChannel，在 Unicode/空格路径验证两个方向互斥及释放。Linux 专项通过；同一夹具同步到 macOS 9f39fda，在 arm64 与 x64/Rosetta 均通过，日志分别为 .cache/test-jvm-lock-portable.log、macos-9f39fda-arm64-jvm-lock.log、macos-9f39fda-x64-jvm-lock.log。Mac 结果只覆盖该快照未变化的锁模块，不视为本次全部源码已复验。
+
+3.4 完成网络宿主实现及已记录的受控对照。SMB 强制加密共享仍保留固定 JVM/Rust 均返回 500 的已实测行为，不能宣称支持其读写；DFS 不自动跟随。完整计划进度为 19/23；最终统一源码的六目标制品、JS/Wasm 浏览器闭环、公平性能与总矩阵继续在 4.2–4.5 验收，发布仍为开发预览。

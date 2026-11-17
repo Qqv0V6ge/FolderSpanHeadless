@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from cloud_conformance import Bridge
-from content_location_parity import compile_bridge
+from content_location_parity import compile_bridge, provider_bridges
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -56,21 +56,7 @@ def main():
                     ROOT/"tools/SftpVersionPeer.java"], check=True, cwd=ROOT)
     with tempfile.TemporaryDirectory(prefix="sftp-version-parity-", dir=ROOT/".cache") as temp:
         state = Path(temp)
-        commands = [
-            ("jvm", [str(java), "-Xmx256m", "-Duser.home="+str(state/"jvm-home"),
-                     "-Djava.util.prefs.userRoot="+str(state/"prefs"), "-cp", str(output)+os.pathsep+production,
-                     "com.folderspan.service.network.ContentLocationContractMainKt", str(state/"jvm")],
-             {**os.environ, "XDG_DATA_HOME":str(state/"jvm-data"), "XDG_CACHE_HOME":str(state/"jvm-cache"),
-              "XDG_CONFIG_HOME":str(state/"jvm-config")}),
-            ("rust", ["cargo", "test", "--locked", "--lib", "networks::content::tests::contract_bridge",
-                      "--", "--exact", "--ignored", "--nocapture"],
-             {**os.environ, "CARGO_BUILD_JOBS":"4", "FOLDERSPAN_CONTENT_LOCATION_BRIDGE":"1",
-              "FOLDERSPAN_CONTENT_LOCATION_STATE":str(state/"rust")}),
-        ]
-        bridges = {}
-        try:
-            for name, command, env in commands:
-                bridges[name] = Bridge(command, ROOT, ROOT/f".cache/sftp-version-{name}-bridge.log", env)
+        with provider_bridges(java,output,production,state,"sftp-version") as bridges:
             for version in (3, 4, 5, 6):
                 remote = state/("remote-"+str(version))
                 remote.mkdir()
@@ -97,8 +83,6 @@ def main():
                             peer.stdin.write(b"x"); peer.stdin.flush()
                             try: peer.wait(timeout=10)
                             except subprocess.TimeoutExpired: peer.kill(); peer.wait()
-        finally:
-            for bridge in bridges.values(): bridge.close()
 
 if __name__ == "__main__":
     main()

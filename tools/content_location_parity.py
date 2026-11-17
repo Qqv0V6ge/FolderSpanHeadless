@@ -1,5 +1,6 @@
 """Shared password-location initialization/ownership contract against pinned JVM and Rust."""
 import argparse
+import contextlib
 import copy
 import os
 from pathlib import Path
@@ -339,6 +340,29 @@ def compile_bridge(java_home):
         "-d", output, ROOT/"tools/ContentLocationContractMain.kt"], check=True, cwd=ROOT)
     return java,output,production
 
+
+@contextlib.contextmanager
+def provider_bridges(java, output, production, state, label):
+    commands = [
+        ("jvm", [str(java), "-Xmx256m", "-Duser.home="+str(state/"jvm-home"),
+                 "-Djava.util.prefs.userRoot="+str(state/"prefs"), "-cp", str(output)+os.pathsep+production,
+                 "com.folderspan.service.network.ContentLocationContractMainKt", str(state/"jvm")],
+         {**os.environ, "XDG_DATA_HOME":str(state/"jvm-data"), "XDG_CACHE_HOME":str(state/"jvm-cache"),
+          "XDG_CONFIG_HOME":str(state/"jvm-config")}),
+        ("rust", ["cargo", "test", "--locked", "--lib", "networks::content::tests::contract_bridge",
+                  "--", "--exact", "--ignored", "--nocapture"],
+         {**os.environ, "CARGO_BUILD_JOBS":"4", "FOLDERSPAN_CONTENT_LOCATION_BRIDGE":"1",
+          "FOLDERSPAN_CONTENT_LOCATION_STATE":str(state/"rust")}),
+    ]
+    bridges = {}
+    try:
+        for name, command, env in commands:
+            bridges[name] = Bridge(command, ROOT, ROOT/f".cache/{label}-{name}-bridge.log", env)
+        yield bridges
+    finally:
+        for bridge in bridges.values(): bridge.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--java-home", type=Path, required=True)
@@ -346,25 +370,11 @@ def main():
     java,output,production=compile_bridge(args.java_home)
     with tempfile.TemporaryDirectory(prefix="content-location-parity-", dir=ROOT/".cache") as temp:
         state = Path(temp)
-        commands = [
-            ("jvm", [str(java), "-Xmx256m", "-Duser.home="+str(state/"jvm-home"),
-                     "-Djava.util.prefs.userRoot="+str(state/"prefs"), "-cp", str(output)+os.pathsep+production,
-                     "com.folderspan.service.network.ContentLocationContractMainKt", str(state/"jvm")], {**os.environ, "XDG_DATA_HOME":str(state/"jvm-data"), "XDG_CACHE_HOME":str(state/"jvm-cache"), "XDG_CONFIG_HOME":str(state/"jvm-config")}),
-            ("rust", ["cargo", "test", "--locked", "--lib", "networks::content::tests::contract_bridge",
-                      "--", "--exact", "--ignored", "--nocapture"],
-             {**os.environ, "CARGO_BUILD_JOBS": "4", "FOLDERSPAN_CONTENT_LOCATION_BRIDGE": "1",
-              "FOLDERSPAN_CONTENT_LOCATION_STATE": str(state/"rust")}),
-        ]
-        bridges = {}
-        try:
-            for name, command, env in commands:
-                bridges[name] = Bridge(command, ROOT, ROOT/f".cache/content-location-{name}-bridge.log", env)
+        with provider_bridges(java,output,production,state,"content-location") as bridges:
             metadata_contract(bridges)
             stage_contract(bridges)
             logical_contract(bridges)
             publication_recovery_contract(bridges)
-        finally:
-            for bridge in bridges.values(): bridge.close()
 
 if __name__ == "__main__":
     main()

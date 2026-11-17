@@ -17,7 +17,7 @@
 - [x] 3.1 本机文件与目录、范围读写、重名保护、Unicode、符号链接边界（Linux 已验证）。
 - [x] 3.2 NONE/Zstd 有界流、截断和尾随数据校验。
 - [x] 3.3 独立 RSA/TLS 身份、签名校验基础。
-- [ ] 3.4 FTP/FTPS、SFTP、SMB、WebDAV、S3、NFS v3/v4.0、HTTP 目录。
+- [x] 3.4 FTP/FTPS、SFTP、SMB、WebDAV、S3、NFS v3/v4.0、HTTP 目录。
 - [x] 3.5 云盘账号授权、官方授权 Pro 边界。
 - [x] 3.6 存储授权、续传、历史版本与原生分享。
 - [x] 3.7 内容加密格式双向互通、私有临时资源与不确定写入恢复。
