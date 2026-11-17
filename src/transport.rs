@@ -189,11 +189,14 @@ impl Transport {
         drop(state);
         self.changed.send_modify(|v| *v = v.wrapping_add(1));
     }
-    fn remove(&self, stream: i32) {
+    fn remove(&self, stream: i32, retain_pending: bool) {
         {
             let mut state = self.state.lock().unwrap();
             state.streams.remove(&stream);
-            state.pending.remove(&stream);
+            // The browser may request start only after a native receive has completed.
+            if !retain_pending {
+                state.pending.remove(&stream);
+            }
         }
         self.grant(stream, u32::MAX);
     }
@@ -341,7 +344,7 @@ impl Transport {
         .await
     }
     pub(crate) async fn reset(&self, stream: i32) -> Result<()> {
-        self.remove(stream);
+        self.remove(stream, false);
         self.send(Frame {
             kind: 5,
             stream,
@@ -398,7 +401,7 @@ impl Transport {
                 self.active()?;
                 let mut state = self.state.lock().unwrap();
                 ensure!(
-                    state.streams.len() < 256,
+                    state.streams.len() < 256 && state.pending.len() < 256,
                     ResourceUnavailable("device stream limit reached")
                 );
                 let id = state.next;
@@ -426,7 +429,7 @@ impl Transport {
                         })
                         .await
                     {
-                        self.remove(stream);
+                        self.remove(stream, false);
                         return Err(error);
                     }
                 }
@@ -448,7 +451,7 @@ impl Transport {
                     body: payload,
                 })
                 .await?;
-                self.remove(stream);
+                self.remove(stream, true);
             }
             "window" => {
                 ensure!(input.value >= 0, "negative window credit");
@@ -467,7 +470,7 @@ impl Transport {
                     }
                     state.routes.remove(&stream);
                 }
-                self.remove(stream);
+                self.remove(stream, false);
                 self.send(Frame {
                     kind: 5,
                     stream,
@@ -633,7 +636,7 @@ fn start(
                             }
                         }
                         drop(route);
-                        t.remove(stream);
+                        t.remove(stream, true);
                         emit(&owner, &handle, frame)?;
                     }
                     6 => {

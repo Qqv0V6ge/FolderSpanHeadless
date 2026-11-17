@@ -1245,3 +1245,46 @@ async fn fixed_length_responses_keep_handle_until_browser_finish() {
         );
     }
 }
+
+#[tokio::test]
+async fn completed_host_receive_retains_one_explicit_start_until_acknowledged() {
+    let h = Host::new();
+    let (client, server) = h.framed_pair().await;
+    let stream = h
+        .control(
+            &client,
+            json!({"operation":"allocate","payload":[10,4,82,101,97,100]}),
+        )
+        .await
+        .unwrap()["streamId"]
+        .as_i64()
+        .unwrap() as i32;
+    let target = h.root.path().join("fast-receive.bin");
+    let transfer = h.transfer(&client, json!({"kind":"ReceiveFile","streamId":stream,"path":target,"fileSize":3,"endOffset":3}))
+        .await.unwrap();
+    assert_eq!(h.frame(&server, 2).await.stream, stream);
+    h.device(
+        "POST",
+        &server,
+        &format!("&operation=data&streamId={stream}"),
+        b"abc".to_vec(),
+    )
+    .await
+    .unwrap();
+    h.control(&server, json!({"operation":"trailer","streamId":stream}))
+        .await
+        .unwrap();
+    let status = h.complete(&transfer).await;
+    assert_eq!(status["error"], "");
+    assert_eq!(std::fs::read(&target).unwrap(), b"abc");
+    // The browser awaits the native receive inside onStreamAllocated before requesting start.
+    h.control(&client, json!({"operation":"start","streamId":stream}))
+        .await
+        .unwrap();
+    assert!(
+        h.control(&client, json!({"operation":"start","streamId":stream}))
+            .await
+            .is_err()
+    );
+    h.session.release_wait(&transfer).await;
+}
