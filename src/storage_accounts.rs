@@ -1,3 +1,4 @@
+pub mod content;
 mod oauth;
 mod uploads;
 use crate::{
@@ -101,6 +102,8 @@ struct State {
     #[serde(default)]
     upload_owner: String,
     #[serde(default)]
+    content: BTreeMap<String, Zeroizing<String>>,
+    #[serde(default)]
     uploads: BTreeMap<String, uploads::Record>,
     accounts: BTreeMap<String, Credential>,
     generations: BTreeMap<String, String>,
@@ -110,6 +113,7 @@ impl Default for State {
         Self {
             version: 1,
             upload_owner: String::new(),
+            content: BTreeMap::new(),
             uploads: BTreeMap::new(),
             accounts: BTreeMap::new(),
             generations: BTreeMap::new(),

@@ -42,7 +42,7 @@ libc = "0.2"
 rsa = { version = "0.9", features = ["sha2"] }
 base64 = "0.22"
 fs2 = "0.4"
-zeroize = "1"
+zeroize = { version = "1", features = ["serde"] }
 zstd = "0.13"
 if-addrs = "0.13"
 socket2 = "0.6"
