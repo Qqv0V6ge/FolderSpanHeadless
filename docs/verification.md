@@ -338,3 +338,12 @@ Linux 主开发机 fedora，同一目录，基础提交 4098214 后的本阶段�
 - 普通版/合成 broker.example.test 配置的 Pro 严格 Clippy、格式、git diff --check 通过；Python 工具 5 项回归和新增脚本编译通过；日志 .cache/clippy-content-routes-final.log、clippy-content-routes-pro.log。
 
 3.7 仍保留待办：旧分类清单的云盘守卫需进一步按真实 provider 直接读取核对，当前拒绝发现到的既有清单。SFTP/SMB 聚合余项、最终跨平台、JS/Wasm 浏览器闭环与公平性能验收继续执行；真实账号、生产代理和默认忽略专项不能据本节推定通过。
+
+
+## 2026-11-17 旧分类清单守卫与平台复验
+
+Dropbox/Nextcloud 的旧清单守卫改为 provider 直接读取所选根下的 .folderspan-content.json，不依赖目录列表权限或隐藏项。Dropbox 校验原生根、路径缺失错误、修订标识和有界读重试；Nextcloud 校验配置根、Basic 凭据和强 ETag。复用存储 HTTP 层的有界响应读取，保留既有 JSON 读取行为。存在清单则仍要求原恢复材料，不会初始化空分类或按密文前缀猜测普通文件。
+
+两个专项通过缺失、存在、空清单、非法修订/弱 ETag、权限错误、已知长度超限及 chunked 超限；Dropbox 还覆盖有界只读重试。tools/cloud_parity.py 的四组 JVM/Rust × GoogleDrive/Dropbox 契约均通过，Dropbox 增加同一直接读取矩阵。日志 .cache/shared-cloud-manifest.log。完整默认回归 129 项通过、6 项默认忽略；普通版/Pro 严格 Clippy 通过；日志 .cache/test-legacy-manifest-all.log、clippy-legacy-manifest.log、clippy-legacy-manifest-pro.log。真实 WebSocket 用例额外验证私有暂存原子发布到已有目标及 Unix 0600，日志 .cache/test-content-atomic-runtime.log。3.7 完成实现和本阶段受控契约，全部平台与完整浏览器验收继续在 4.2/4.3 跟踪。
+
+平台证据分别记录源码：Windows DESKTOP-2VFG8ON 的 470dcbc 默认测试 125 项通过、5 项忽略；9f39fda 的取消夹具专项和严格 Clippy 通过。macOS Mac.lan/M4 的 9f39fda 在 arm64 和 x64/Rosetta 各 126 项通过、5 项忽略。470dcbc 的 Mac 夹具曾因 /var 路径别名被 no-follow 拒绝；9f39fda 仅将夹具临时目录真实化，保留生产防护。目录分别为 C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust 和 /Users/webb/IdeaProjects/FolderSpanHeadlessRust；命令为 cargo test --offline --locked --all-targets（Mac 分别指定目标，单任务、关闭增量和调试信息）。这些结果不等于此后新守卫或最终统一提交已跨平台验收。

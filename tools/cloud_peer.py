@@ -365,6 +365,19 @@ def cloud_peer():
                 assert all(32 <= ord(c) <= 126 for c in argument)
                 argument = json.loads(argument)
                 if op == "download":
+                    if argument["path"].endswith("/.folderspan-content.json"):
+                        assert argument["path"] == "/Scope/.folderspan-content.json"
+                        if state.mode == "manifest-permission":
+                            return self.send({"error_summary":"path/no_permission/"},409)
+                        if not state.mode.startswith("manifest-"):
+                            return self.send({"error_summary":"path/not_found/synthetic"},409)
+                        if state.mode == "manifest-retry" and state.retry_seen < 2:
+                            state.retry_seen += 1
+                            return self.send({},503)
+                        revision = "invalid!" if state.mode == "manifest-invalid-revision" else "abcdef123"
+                        body = (b"" if state.mode == "manifest-empty" else
+                                b"x"*(4*1024*1024+1) if state.mode == "manifest-oversized" else b"{}")
+                        return self.send(body,headers={"Dropbox-API-Result":json.dumps({"rev":revision})})
                     if argument["path"].startswith("rev:"):
                         revision = next(v for versions in state.revisions["dropbox"].values() for v in versions
                                         if v["id"] == argument["path"][4:])

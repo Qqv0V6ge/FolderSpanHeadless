@@ -235,18 +235,71 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
             .status(),
         426
     );
-    let prepared=command(&mut ws,7,"POST","/api/web-ui/platform/storage/content/prepare",
+    let ordinary_config = json!({"protocol":"WebDav","host":"http://127.0.0.1:9/no-network","username":"","password":"",
+        "extras":{"cloud":{"connectionId":"content-runtime-fixture"}}});
+    let publishing=command(&mut ws,7,"POST","/api/web-ui/platform/storage/content/stage",
+        serde_json::to_vec(&json!({"handle":handle,"taskKey":17,"taskReference":task_reference,"entryId":"publish"})).unwrap()).await;
+    assert_eq!(publishing.header.status, 200);
+    let publishing: String = serde_json::from_slice(&publishing.body).unwrap();
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query
+        .append_pair("handle", &handle)
+        .append_pair("taskKey", "17")
+        .append_pair("taskReference", task_reference)
+        .append_pair("path", &publishing)
+        .append_pair("size", "9")
+        .append_pair("offset", "0");
+    assert_eq!(
+        command(
+            &mut ws,
+            8,
+            "PUT",
+            &("/api/web-ui/platform/storage/content/private-file?".to_owned() + &query.finish()),
+            b"published".to_vec()
+        )
+        .await
+        .header
+        .status,
+        200
+    );
+    std::fs::write(&file, b"previous destination").unwrap();
+    let mut plaintext_metadata = metadata.clone();
+    plaintext_metadata["path"] = json!("/synthetic-plain-input");
+    plaintext_metadata["size"] = json!(9);
+    assert_eq!(command(&mut ws,9,"POST","/api/web-ui/platform/storage/content/publish",
         serde_json::to_vec(&json!({"handle":handle,"taskKey":17,"taskReference":task_reference,
+            "stagedPath":publishing,"destinationPath":file,"file":plaintext_metadata,"config":ordinary_config})).unwrap())
+        .await.header.status,200);
+    assert_eq!(std::fs::read(&file).unwrap(), b"published");
+    assert!(!std::path::Path::new(&publishing).exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let prepared = command(
+        &mut ws,
+        10,
+        "POST",
+        "/api/web-ui/platform/storage/content/prepare",
+        serde_json::to_vec(
+            &json!({"handle":handle,"taskKey":17,"taskReference":task_reference,
             "entryId":"runtime","stagedPath":staged_path,"file":metadata,
-            "config":{"protocol":"WebDav","host":"http://127.0.0.1:9/no-network",
-                "username":"","password":"","extras":{"cloud":{"connectionId":"content-runtime-fixture"}}}})).unwrap()).await;
+            "config":ordinary_config}),
+        )
+        .unwrap(),
+    )
+    .await;
     assert_eq!(prepared.header.status, 200);
     assert_eq!(prepared.body, b"null");
     assert!(!std::path::Path::new(&staged_path).exists());
     assert_eq!(
         command(
             &mut ws,
-            8,
+            11,
             "GET",
             &(private_path.clone() + "&metadata=true"),
             Vec::new()
@@ -257,22 +310,20 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         409
     );
     assert_eq!(
-        command(&mut ws, 9, "DELETE", &private_path, Vec::new())
+        command(&mut ws, 12, "DELETE", &private_path, Vec::new())
             .await
             .header
             .status,
         200
     );
-    let invalid_config = json!({"protocol":"WebDav","host":"http://127.0.0.1:9/no-network","username":"","password":"",
-        "extras":{"cloud":{"connectionId":"content-runtime-fixture"}}});
     assert_eq!(
         command(
             &mut ws,
-            10,
+            13,
             "POST",
             "/api/web-ui/platform/storage/content/unknown",
             serde_json::to_vec(
-                &json!({"handle":handle,"config":invalid_config,"target":{"path":"/"}})
+                &json!({"handle":handle,"config":ordinary_config,"target":{"path":"/"}})
             )
             .unwrap()
         )
@@ -281,8 +332,8 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .status,
         409
     );
-    assert_eq!(command(&mut ws,11,"POST","/api/web-ui/platform/storage/content/record",
-        serde_json::to_vec(&json!({"handle":handle,"config":invalid_config,"taskKey":17,"taskReference":task_reference})).unwrap())
+    assert_eq!(command(&mut ws,14,"POST","/api/web-ui/platform/storage/content/record",
+        serde_json::to_vec(&json!({"handle":handle,"config":ordinary_config,"taskKey":17,"taskReference":task_reference})).unwrap())
         .await.header.status,400);
     let path =
         url::form_urlencoded::byte_serialize(file.to_str().unwrap().as_bytes()).collect::<String>();

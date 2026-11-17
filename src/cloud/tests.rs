@@ -465,6 +465,7 @@ async fn contract_call(
     let mut new_session = None;
     let result = match operation {
         "list" => serde_json::to_value(cloud.list(&path.path, path.reference.as_ref()).await?)?,
+        "manifest" => json!(cloud.content_manifest_exists().await?),
         "stat" => serde_json::to_value(cloud.stat(&path.path, path.reference.as_ref()).await?)?,
         "capabilities" => serde_json::to_value(cloud.advanced_capabilities(&path).await?)?,
         "download" => {
@@ -820,4 +821,33 @@ async fn cloud_native_shares_keep_owner_bindings_and_compensate_only_identified_
                 .is_empty()
         );
     }
+}
+
+#[tokio::test]
+async fn legacy_dropbox_manifest_reads_native_root_revision_and_bounded_body() {
+    let peer = Peer::start();
+    let root = tempfile::tempdir().unwrap();
+    let cloud = peer.cloud("Dropbox", root.path());
+    assert!(!cloud.content_manifest_exists().await.unwrap());
+    for mode in ["manifest-present", "manifest-empty", "manifest-retry"] {
+        peer.control(Some(mode)).await;
+        assert!(cloud.content_manifest_exists().await.unwrap(), "{mode}");
+    }
+    peer.control(Some("manifest-invalid-revision")).await;
+    assert_eq!(
+        crate::reply::Reply::from_error(cloud.content_manifest_exists().await.unwrap_err()).status,
+        400
+    );
+    peer.control(Some("manifest-oversized")).await;
+    assert_eq!(
+        crate::reply::Reply::from_error(cloud.content_manifest_exists().await.unwrap_err()).status,
+        409
+    );
+    peer.control(Some("manifest-permission")).await;
+    assert_eq!(
+        crate::reply::Reply::from_error(cloud.content_manifest_exists().await.unwrap_err()).status,
+        500
+    );
+    assert_eq!(peer.control(None).await["failures"], json!([]));
+    cloud.store.finish_cleanup().await;
 }

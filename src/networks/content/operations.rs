@@ -1,6 +1,5 @@
 use super::{
-    Client, Config, Content, Location, Path, Request, cloud_text, location, owner, provider_root,
-    readonly, scope,
+    Client, Config, Content, Location, Path, Request, cloud_text, location, owner, readonly, scope,
 };
 use super::{logical::Logical, vault::Vault};
 use crate::{
@@ -59,11 +58,13 @@ impl Operation<'_> {
         if !matches!(self.config.protocol.as_str(), "Dropbox" | "Nextcloud") {
             return Ok(());
         }
-        let root = provider_root(self.config);
-        let client = self.client()?;
-        let entries = client.list(&root.path, root.reference.as_ref()).await?;
+        let present = match self.client()? {
+            Client::OfficialCloud(client) => client.content_manifest_exists().await?,
+            Client::Nextcloud(client) => client.content_manifest_exists().await?,
+            _ => false,
+        };
         ensure!(
-            !entries.iter().any(|e| e.name == ".folderspan-content.json"),
+            !present,
             ResourceUnavailable(
                 "authenticated content classification requires its recovery backup"
             )

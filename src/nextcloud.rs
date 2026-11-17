@@ -289,6 +289,33 @@ impl Nextcloud {
             self.metadata(path, r).await.map(|_| ())
         }
     }
+
+    pub(crate) async fn content_manifest_exists(&self) -> Result<bool> {
+        let account = self.account()?;
+        let target = self.file_url(&account, "/.folderspan-content.json")?;
+        let response = self
+            .client
+            .get(target)
+            .basic_auth(&account.username, Some(&account.access_token))
+            .send()
+            .await
+            .map_err(|_| PlatformFailure)?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        let response = success(response)?;
+        let revision = response
+            .headers()
+            .get("etag")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("");
+        ensure!(
+            revision.starts_with('"') && revision.ends_with('"') && !revision.starts_with("W/"),
+            "Nextcloud content manifest requires a strong revision"
+        );
+        crate::storage_http::body(response, 4 * 1024 * 1024).await?;
+        Ok(true)
+    }
     pub async fn list(&self, path: &str, r: Option<&Value>) -> Result<Vec<Entry>> {
         self.validate(path, r).await?;
         let a = self.account()?;
@@ -399,5 +426,92 @@ impl Nextcloud {
             self.verified_delegate(&a, to, target).await?;
         }
         delegate.mutate(operation, path, to, directory).await
+    }
+}
+
+#[cfg(test)]
+mod content_manifest_tests {
+    use super::*;
+    use axum::{
+        Router,
+        extract::{Request, State},
+        http::StatusCode,
+        response::IntoResponse,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    async fn route(
+        State(mode): State<Arc<AtomicUsize>>,
+        request: Request,
+    ) -> axum::response::Response {
+        assert_eq!(request.method(), Method::GET);
+        assert_eq!(
+            request.uri().path(),
+            "/remote.php/dav/files/alice/selected/.folderspan-content.json"
+        );
+        use base64::Engine as _;
+        assert_eq!(
+            request.headers()["authorization"],
+            "Basic ".to_owned()
+                + &base64::engine::general_purpose::STANDARD.encode(b"alice:private-test-token")
+        );
+        match mode.load(Ordering::SeqCst) {
+            0 => StatusCode::NOT_FOUND.into_response(),
+            1 => ([("etag", "\"revision\"")], b"{}".to_vec()).into_response(),
+            2 => ([("etag", "W/\"revision\"")], b"{}".to_vec()).into_response(),
+            3 => ([("etag", "\"revision\"")], vec![b'x'; 4 * 1024 * 1024 + 1]).into_response(),
+            4 => StatusCode::FORBIDDEN.into_response(),
+            5 => ([("etag", "\"revision\"")], Vec::<u8>::new()).into_response(),
+            6 => {
+                let chunks = futures_util::stream::iter(
+                    (0..65).map(|_| Ok::<_, std::io::Error>(vec![b'x'; 64 * 1024])),
+                );
+                (
+                    [("etag", "\"revision\"")],
+                    axum::body::Body::from_stream(chunks),
+                )
+                    .into_response()
+            }
+            _ => (StatusCode::OK, b"{}".to_vec()).into_response(),
+        }
+    }
+    #[tokio::test]
+    async fn legacy_manifest_reads_configured_root_without_directory_listing() {
+        let root = tempfile::tempdir().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = format!("http://{}", listener.local_addr().unwrap());
+        let mode = Arc::new(AtomicUsize::new(0));
+        let app = Router::new().fallback(route).with_state(mode.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let id = "account_for_manifest_test";
+        std::fs::write(root.path().join("storage-accounts.json"),serde_json::to_vec(&json!({
+            "version":1,"accounts":{id:{"id":id,"kind":"Nextcloud","providerAccountId":"alice","label":"Alice",
+            "username":"alice","server":host,"accessToken":"private-test-token"}},"generations":{}
+        })).unwrap()).unwrap();
+        let store = Storage::load(root.path()).unwrap();
+        let client = Nextcloud::new(
+            &host,
+            "/",
+            &json!({"cloud":{"accountId":id,"rootId":"/selected","connectionId":"manifest"}}),
+            store.clone(),
+        )
+        .unwrap();
+        assert!(!client.content_manifest_exists().await.unwrap());
+        for number in [1, 5] {
+            mode.store(number, Ordering::SeqCst);
+            assert!(client.content_manifest_exists().await.unwrap());
+        }
+        for (number, status) in [(2, 400), (3, 409), (4, 500), (6, 409), (7, 400)] {
+            mode.store(number, Ordering::SeqCst);
+            assert_eq!(
+                crate::reply::Reply::from_error(
+                    client.content_manifest_exists().await.unwrap_err()
+                )
+                .status,
+                status
+            );
+        }
+        server.abort();
+        let _ = server.await;
+        store.finish_cleanup().await;
     }
 }

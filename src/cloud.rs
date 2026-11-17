@@ -259,6 +259,68 @@ impl Cloud {
             "https://content.dropboxapi.com/2/files/{operation}"
         ))?)
     }
+
+    pub(crate) async fn content_manifest_exists(&self) -> Result<bool> {
+        ensure!(
+            self.backend == Backend::Dropbox,
+            "content manifest is not supported by this provider"
+        );
+        let path = self
+            .root()
+            .await?
+            .native_path
+            .trim_end_matches('/')
+            .to_owned()
+            + "/.folderspan-content.json";
+        for attempt in 0..3 {
+            let result = async {
+                let response = self
+                    .request(Method::POST, Self::content("download")?)
+                    .await?
+                    .header("Dropbox-API-Arg", dropbox_header(&json!({"path":path})))
+                    .send()
+                    .await
+                    .context(PlatformFailure)?;
+                if response.status() == reqwest::StatusCode::CONFLICT {
+                    let error = read_json(response, 64 * 1024).await?;
+                    if error["error_summary"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("path/not_found/"))
+                    {
+                        return Ok(false);
+                    }
+                    return Err(anyhow::Error::new(HttpStatus(409)).context(PlatformFailure));
+                }
+                let response = success(response)?;
+                let metadata: Value = serde_json::from_str(
+                    response
+                        .headers()
+                        .get("Dropbox-API-Result")
+                        .context(ResourceUnavailable("content manifest revision missing"))?
+                        .to_str()?,
+                )?;
+                let revision = string(&metadata, "rev")?;
+                ensure!(
+                    (9..=128).contains(&revision.len())
+                        && revision
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                    "invalid Dropbox content manifest revision"
+                );
+                crate::storage_http::body(response, 4 * 1024 * 1024).await?;
+                Ok(true)
+            }
+            .await;
+            match result {
+                Err(error) if attempt < 2 && retryable(&error) => {
+                    tokio::time::sleep(Duration::from_millis(if attempt == 0 { 250 } else { 500 }))
+                        .await;
+                }
+                value => return value,
+            }
+        }
+        unreachable!()
+    }
     fn parse(&self, value: &Value) -> Result<Node> {
         let (directory, symbolic) = match self.backend {
             Backend::Google => {

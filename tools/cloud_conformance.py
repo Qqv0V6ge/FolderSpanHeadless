@@ -165,6 +165,16 @@ def cloud(bridge, protocol):
         state.mode = ""
         versions(bridge, protocol, state)
         shares(bridge, protocol, state)
+        if protocol == "Dropbox":
+            assert bridge.call("manifest") is False
+            for mode in ("manifest-present","manifest-empty","manifest-retry"):
+                state.mode = mode
+                state.retry_seen = 0
+                assert bridge.call("manifest") is True
+            for mode, status in (("manifest-invalid-revision",400),("manifest-oversized",409),("manifest-permission",500)):
+                state.mode = mode
+                bridge.call("manifest",status=status)
+            state.mode = ""
         assert not state.failures, state.failures
 
 def versions(bridge, protocol, state):

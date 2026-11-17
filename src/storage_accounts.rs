@@ -9,7 +9,6 @@ use crate::{
     session::Session,
 };
 use anyhow::{Context, Result, ensure};
-use futures_util::StreamExt;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -204,20 +203,7 @@ fn optional_string(value: &Value, key: &str) -> Option<String> {
     string(value, key).ok()
 }
 pub(crate) async fn read_json(response: Response, limit: usize) -> Result<Value> {
-    ensure!(
-        response.content_length().is_none_or(|n| n <= limit as u64),
-        ResourceUnavailable("storage response exceeds limit")
-    );
-    let mut stream = response.bytes_stream();
-    let mut data = Zeroizing::new(Vec::new());
-    while let Some(part) = stream.next().await {
-        let part = part.map_err(|_| PlatformFailure)?;
-        ensure!(
-            part.len() <= limit - data.len(),
-            ResourceUnavailable("storage response exceeds limit")
-        );
-        data.extend_from_slice(&part);
-    }
+    let data = crate::storage_http::body(response, limit).await?;
     serde_json::from_slice(&data)
         .map_err(|_| ResourceUnavailable("invalid storage response").into())
 }

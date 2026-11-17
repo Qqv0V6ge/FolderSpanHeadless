@@ -149,3 +149,21 @@ pub(crate) async fn stream_file(
 
     Ok(())
 }
+
+pub(crate) async fn body(response: Response, limit: usize) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+    ensure!(
+        response.content_length().is_none_or(|n| n <= limit as u64),
+        ResourceUnavailable("storage response exceeds limit")
+    );
+    let mut stream = response.bytes_stream();
+    let mut data = zeroize::Zeroizing::new(Vec::new());
+    while let Some(part) = stream.next().await {
+        let part = part.map_err(|_| PlatformFailure)?;
+        ensure!(
+            part.len() <= limit - data.len(),
+            ResourceUnavailable("storage response exceeds limit")
+        );
+        data.extend_from_slice(&part);
+    }
+    Ok(data)
+}

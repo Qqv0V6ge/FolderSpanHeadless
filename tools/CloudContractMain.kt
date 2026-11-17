@@ -88,6 +88,7 @@ fun main() = runBlocking {
                         }
                         JsonPrimitive(true)
                     }
+                    "manifest" -> JsonPrimitive(provider!!.readContentManifest("00000000-0000-4000-8000-000000000001").getOrThrow() != null)
                     "list" -> json.encodeToJsonElement(provider!!.list(path(input)).getOrThrow())
                     "stat" -> json.encodeToJsonElement(provider!!.stat(path(input)).getOrThrow())
                     "capabilities" -> json.encodeToJsonElement(provider!!.advancedCapabilities(path(input)).getOrThrow())
