@@ -7,6 +7,10 @@ license = "Apache-2.0"
 publish = false
 description = "Independent native host for the FolderSpan Web UI v1 protocol"
 
+[features]
+default = []
+pro = []
+
 [dependencies]
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 smb2 = { version = "=0.26.0", default-features = false, features = ["tokio"] }

@@ -239,3 +239,23 @@ tools/seafile_advanced_conformance.py 已在固定 JVM 和 Rust release 两端�
 Windows efd6bae 在 DESKTOP-2VFG8ON 原 Rust 目录，Rust 1.88/MSVC，cargo test --offline --locked --all-targets -- --test-threads=1 共 90 项，严格 Clippy 通过；x64 release 使用 -C target-feature=+crt-static 已通过。普通 Win32 重命名入口在 Windows 10 对目标目录句柄返回 87，现使用 NtSetInformationFile/FileRenameInformation，保持原子不覆盖及相对目录句柄；有文件/目录/跨目录/冲突、私有祖先、junction 回归。待完成的内核 I/O 保留缓冲区并等待确认，不重放未知结果。Windows arm64 已装标准库和 MSVC ARM64，ring 构建还需 Clang，正在补装；用户于 2026-11-17 明确跳过该目标实机行为验收，交叉编译和包仍继续。
 
 Linux arm64 9d38108 在主开发机 rootless Podman 中用 Rust 1.88/GCC 交叉编译、QEMU 11.1.3 用户态运行，默认 92 项及 release 通过。工具镜像 05c51c0b125691ef1f734b3bcaf7166c7df0dcd446b2fdda5f72c1f53641e419，CPU 4/内存 8 GiB 上限，仅回环网络及任务快照/vendor/产物挂载。QEMU 的 -L sysroot 会把打开的 / 指向工具 sysroot，破坏目录句柄相对路径；改用容器内 ARM64 loader 链接与 guest LD_LIBRARY_PATH 后完整通过，没有跳过失败的文件测试。这是仿真行为证据，不宣称 ARM64 真机实测。上述跨平台快照早于本阶段 Seafile 高级变更，最终矩阵还需按最终源码复验。
+
+
+## 官方 OAuth 代理契约及六目标构建进展（2026-11-17）
+
+Linux 主开发机在上述 Rust 仓库完成 Google Drive/Dropbox 的授权代理契约。普通构建不读取运行时 broker 配置；Pro 构建从 FOLDERSPAN_STORAGE_BROKER_URL 安装经过 HTTPS/精确 loopback 校验的代理。该构建输入对应固定源的公开 installBroker 钩子；没有复制 Pro 原源码、真实凭据或生产代理配置。
+
+PKCE 使用 32 字节安全随机 verifier 和 SHA-256 challenge。start/poll/cancel 校验代理同源授权地址、有效期、补授确认及实际 scope；授权仅返回元数据。重新授权保持 provider/account/server 身份，失败后限时撤销已取得的 grant，Google 回滚使用 forgetOnly。会话关闭、取消、过期和容量拒绝回收 ticket/槽位。刷新按账号串行，在 60 秒阈值前更新 token；401 将账号持久标记为需重新授权并轮换解锁代次。正常刷新保留代次，使用代次比较防止与删除/重新授权竞争后覆盖新状态。移除先持久删除本地凭据，远程撤销失败仍保持删除。
+
+实际命令：
+- python3 tools/oauth_parity.py --java-home /home/webb/.jdks/corretto-17.0.20.1
+- cargo test --locked --all-targets：98 项通过；新增 OAuth 5 项又单独复验通过。
+- cargo clippy --locked --all-targets -- -D warnings
+- FOLDERSPAN_STORAGE_BROKER_URL=https://broker.example.test cargo clippy --locked --all-targets --features pro -- -D warnings
+- cargo fmt --check、Python 制品测试 5 项、openspec validate --all --strict、git diff --check 均通过。
+
+同一 oauth_conformance.py 在固定 JVM 与 Rust Pro 测试构建通过 PKCE/权限补授/元数据隔离、重新授权身份、已知 grant 补偿、跨会话句柄隔离、取消/拒绝/32 槽容量和撤销失败的本地删除。JVM 使用公开钩子的独立 Java 启动器；没有改固定源码。测试工具最终重新构建默认普通版，避免本机模拟代理进入默认分发。日志为 .cache/shared-oauth-final.log。全量/专项/Clippy 日志分别为 .cache/test-oauth-all.log、test-oauth-final.log、clippy-oauth-final.log、clippy-oauth-pro.log。所有服务/账号均为本机合成模型，没有验证生产授权代理、真实云盘账号或浏览器官方授权。任务 3.5 完成；Google Drive/Dropbox 文件、续传、内容加密和完整 Web 验收继续在 3.6/3.7/4.3 跟踪。
+
+跨平台快照另行复核：9adf8b7 在 Mac.lan、/Users/webb/IdeaProjects/FolderSpanHeadlessRust 的 arm64 与 x86_64/Rosetta 默认套件各 92 项通过；DESKTOP-2VFG8ON、C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust 的 x64 默认套件 91 项通过。Windows 同一提交在 MSVC x64_arm64 环境、LLVM Clang 19.1.5、静态 CRT 下的 aarch64-pc-windows-msvc release 成功（8 分 13 秒），产物 18,235,904 字节；用户已跳过该目标实机行为验收。加上此前 Linux 两架构、macOS 两架构及 Windows x64 release，六目标均有成功构建记录，但各快照不同，不能替代最终统一源码验收。OAuth 阶段新增源码还需跨平台复验。
+
+Nextcloud/账号/WebDAV 三认证共用回归也在固定 JVM 与默认 Rust release 通过（.cache/shared-cloud-regression-oauth.log）；3096 个固定上游文件逐项 SHA-256 校验未变。

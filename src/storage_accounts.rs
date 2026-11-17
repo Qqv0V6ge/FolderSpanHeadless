@@ -1,3 +1,4 @@
+mod oauth;
 use crate::{
     account_cipher::{AccountCipher, MAGIC, OVERHEAD},
     config::{private_directory, random_id, write_private},
@@ -41,9 +42,9 @@ impl Kind {
             _ => Err(ResourceUnavailable("This storage provider does not use an account").into()),
         }
     }
-    fn available(self) -> Result<()> {
+    fn available(self, broker: Option<&str>) -> Result<()> {
         ensure!(
-            !matches!(self, Self::GoogleDrive | Self::Dropbox),
+            !matches!(self, Self::GoogleDrive | Self::Dropbox) || broker.is_some(),
             ResourceUnavailable(
                 "Official storage authorization is available only in the Pro edition"
             )
@@ -63,6 +64,12 @@ pub(crate) struct Credential {
     #[serde(default)]
     pub server: String,
     pub access_token: String,
+    #[serde(default = "unlimited_expiry")]
+    pub expires_at: i64,
+    #[serde(default)]
+    pub broker_url: String,
+    #[serde(default)]
+    pub broker_grant: String,
     #[serde(default)]
     pub read_only: bool,
     #[serde(default)]
@@ -70,15 +77,19 @@ pub(crate) struct Credential {
     #[serde(default)]
     pub requires_authorization: bool,
 }
+fn unlimited_expiry() -> i64 {
+    i64::MAX
+}
 impl Drop for Credential {
     fn drop(&mut self) {
         self.access_token.zeroize();
+        self.broker_grant.zeroize();
     }
 }
 impl Credential {
     fn metadata(&self) -> Value {
         json!({"id":self.id,"kind":self.kind,"label":self.label,"username":self.username,"server":self.server,
-            "needsAuthorization":self.requires_authorization || self.access_token.is_empty(),
+            "needsAuthorization":self.requires_authorization || self.access_token.is_empty() && self.broker_grant.is_empty(),
             "readOnly":self.read_only,"libraryId":self.library_id})
     }
 }
@@ -107,6 +118,8 @@ pub struct Storage {
     state: Mutex<State>,
     client: Client,
     pending: Arc<Semaphore>,
+    broker: Option<String>,
+    refresh_locks: Mutex<BTreeMap<String, std::sync::Weak<AsyncMutex<()>>>>,
     cleanup: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 pub(crate) fn now() -> i64 {
@@ -259,6 +272,8 @@ impl Storage {
             state: Mutex::new(state),
             client: client()?,
             pending: Arc::new(Semaphore::new(32)),
+            broker: oauth::installed_broker()?,
+            refresh_locks: Mutex::new(BTreeMap::new()),
             cleanup: Mutex::new(Vec::new()),
         });
         if existing.is_some() && !encrypted {
@@ -369,14 +384,15 @@ impl Storage {
         library: &str,
     ) -> Result<Credential> {
         let kind = Kind::protocol(protocol)?;
-        kind.available()?;
+        kind.available(self.broker.as_deref())?;
         let value = self.metadata(account)?;
         ensure!(
             value.kind == kind,
             ResourceUnavailable("Storage account belongs to another provider")
         );
         ensure!(
-            canonical_server(host)? == value.server,
+            !matches!(kind, Kind::Nextcloud | Kind::Seafile)
+                || canonical_server(host)? == value.server,
             ResourceUnavailable("Storage account belongs to another server")
         );
         ensure!(
@@ -384,12 +400,32 @@ impl Storage {
             ResourceUnavailable("Storage token belongs to another library")
         );
         ensure!(
-            !value.requires_authorization && !value.access_token.is_empty(),
+            !value.requires_authorization
+                && (!value.access_token.is_empty() || !value.broker_grant.is_empty()),
             ResourceUnavailable("Storage account requires authorization")
         );
         Ok(value)
     }
     async fn revoke(&self, value: &Credential) -> Result<()> {
+        if value.kind != Kind::Nextcloud {
+            if !value.broker_grant.is_empty() && self.broker.is_some() {
+                let response = self
+                    .client
+                    .post(format!(
+                        "{}/revoke",
+                        oauth::checked_broker(&value.broker_url)?
+                    ))
+                    .json(&json!({"grant":value.broker_grant}))
+                    .send()
+                    .await
+                    .map_err(|_| PlatformFailure)?;
+                ensure!(
+                    response.status().is_success(),
+                    ResourceUnavailable("Local credentials removed; remote revocation failed")
+                );
+            }
+            return Ok(());
+        }
         let response = self
             .client
             .delete(format!(
@@ -425,9 +461,7 @@ impl Storage {
             *state = next;
             value
         };
-        if value.kind == Kind::Nextcloud {
-            self.revoke(&value).await?;
-        }
+        self.revoke(&value).await?;
         Ok(())
     }
     async fn bearer_json(&self, value: &Credential, suffix: &str) -> Result<Value> {
@@ -456,6 +490,9 @@ impl Storage {
             server,
             username: String::new(),
             access_token: request.token.clone(),
+            expires_at: i64::MAX,
+            broker_url: String::new(),
+            broker_grant: String::new(),
             read_only: false,
             library_id: String::new(),
             requires_authorization: false,
@@ -522,7 +559,11 @@ impl Storage {
                 .collect::<Result<_>>()?,
         ))
     }
-    async fn begin(&self, request: AuthorizationRequest, session: &Arc<Session>) -> Result<Value> {
+    async fn begin(
+        self: &Arc<Self>,
+        request: AuthorizationRequest,
+        session: &Arc<Session>,
+    ) -> Result<Value> {
         let kind = Kind::protocol(&request.protocol)?;
         ensure!(
             request.permissions.is_empty()
@@ -540,7 +581,10 @@ impl Storage {
                 ResourceUnavailable("Storage account belongs to another provider")
             );
         }
-        kind.available()?;
+        kind.available(self.broker.as_deref())?;
+        if matches!(kind, Kind::GoogleDrive | Kind::Dropbox) {
+            return oauth::begin(self, request, session).await;
+        }
         let slot = self.pending.clone().try_acquire_owned().map_err(|_| {
             ResourceUnavailable("Too many storage authorizations; cancel an existing one")
         })?;
@@ -629,6 +673,9 @@ impl Storage {
             username,
             server: pending.server.clone(),
             access_token: password.to_string(),
+            expires_at: i64::MAX,
+            broker_url: String::new(),
+            broker_grant: String::new(),
             read_only: false,
             library_id: String::new(),
             requires_authorization: false,
@@ -695,7 +742,8 @@ impl Uninstalled {
         let mut tasks = self.store.cleanup.lock().unwrap();
         tasks.retain(|t| !t.is_finished());
         tasks.push(tokio::spawn(async move {
-            let _ = tokio::time::timeout(Duration::from_secs(3), store.revoke(&value)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(3), store.revoke_uninstalled(&value))
+                .await;
             let _ = done.send(());
         }));
         Some(receiver)
@@ -815,15 +863,22 @@ pub async fn handle(
         ("POST", "/poll") | ("POST", "/cancel") => {
             let input: Handle = serde_json::from_slice(&body)
                 .map_err(|_| ResourceUnavailable("Invalid storage authorization request"))?;
-            let resource = session
-                .resource_value(&input.handle)?
-                .downcast::<Authorization>()
-                .map_err(|_| ResourceUnavailable("Not a storage authorization handle"))?;
+            let resource = session.resource_value(&input.handle)?;
+            let nextcloud = resource.clone().downcast::<Authorization>().ok();
+            let oauth = resource.downcast::<oauth::Authorization>().ok();
+            ensure!(
+                nextcloud.is_some() || oauth.is_some(),
+                ResourceUnavailable("Not a storage authorization handle")
+            );
             if operation == "/cancel" {
                 session.release(&input.handle);
                 Reply::json(true)
             } else {
-                let result = store.poll(&resource).await?;
+                let result = if let Some(resource) = nextcloud {
+                    store.poll(&resource).await?
+                } else {
+                    oauth.unwrap().poll(store).await?
+                };
                 if matches!(
                     result.get("status").and_then(Value::as_str),
                     Some("authorized" | "denied" | "failed" | "cancelled" | "expired")
@@ -849,6 +904,9 @@ mod tests {
             username: String::new(),
             server: "https://cloud.test".into(),
             access_token: "private-access".into(),
+            expires_at: i64::MAX,
+            broker_url: String::new(),
+            broker_grant: String::new(),
             read_only: false,
             library_id: "libA".into(),
             requires_authorization: false,
