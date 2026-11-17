@@ -80,7 +80,7 @@ def package(target, binary, web, destination):
         (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
         if "windows" in target:
             output = destination / f"{name}.zip"
-            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
                 for file in sorted(stage.rglob("*")):
                     archive.write(file, file.relative_to(stage.parent))
         else:

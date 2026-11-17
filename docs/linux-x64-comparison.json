@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "upstreamCommit": "860e821fabaf3504908da39275e65cfb09fe255d",
+  "rustSourceCommit": "968245de21a694baf4b65ab0edd87ec8531d6616",
+  "rustBinarySha256": "e4ef04df0dd666ccc841134e55c7a8ae5119adc8cef2790a2e01a679f0366af7",
+  "jsTreeSha256": "6978168a7f1106b5194483b14532b9e48fb8ce79ba45fe8549e1dda49b40a0ba",
+  "platform": "Linux-7.3.3-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "architecture": "x86_64",
+  "logicalCpus": 20,
+  "samplesPerHost": 5,
+  "javaVersion": "openjdk version \"17.0.20.1\" 2026-08-18 LTS\nOpenJDK Runtime Environment Corretto-17.0.20.12.1 (build 17.0.20.1+12-LTS)\nOpenJDK 64-Bit Server VM Corretto-17.0.20.12.1 (build 17.0.20.1+12-LTS, mixed mode, sharing)",
+  "jvmHeapFlags": "JDK defaults; no -Xmx/-Xms override",
+  "method": {
+    "order": "alternating JVM/Rust, each with fresh and existing private state",
+    "startup": "process launch to credential availability and first successful GET /; 5 ms polling",
+    "cache": "OS file caches left warm; no privileged cache drop",
+    "idle": "one second after authenticated WSS; browser JS not running",
+    "transfer": "verified sequential loopback HTTP 1 MiB range reads of one warm-cache 128 MiB file",
+    "rss": "per-process VmRSS; transfer observed every 10 ms, not an exact kernel peak"
+  },
+  "distribution": {
+    "commonJsBytes": 80696061,
+    "rustBinaryBytes": 24568040,
+    "rustPortableArchiveBytes": 25484000,
+    "jvmPackagedImageBytesWithoutWeb": 226815794,
+    "jvmArchiveWithSameJsBytes": 187950120,
+    "javaRuntimeBundledInJvmComparison": true
+  },
+  "samples": {
+    "jvm": [
+      {
+        "freshStateStartupSeconds": 2.013512519944925,
+        "existingStateStartupSeconds": 1.719647403981071,
+        "idleRssBytes": 217460736,
+        "loadAverageBefore": [
+          2.81494140625,
+          2.533203125,
+          2.72802734375
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.7200768110342324,
+        "readMiBPerSecond": 177.7588141133945,
+        "observedTransferRssBytes": 376262656
+      },
+      {
+        "freshStateStartupSeconds": 1.8640479460009374,
+        "existingStateStartupSeconds": 1.7421976419864222,
+        "idleRssBytes": 226213888,
+        "loadAverageBefore": [
+          2.53564453125,
+          2.48193359375,
+          2.708984375
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.6365347260143608,
+        "readMiBPerSecond": 201.08879338204747,
+        "observedTransferRssBytes": 379731968
+      },
+      {
+        "freshStateStartupSeconds": 1.9617174160084687,
+        "existingStateStartupSeconds": 1.771134232985787,
+        "idleRssBytes": 230641664,
+        "loadAverageBefore": [
+          2.6533203125,
+          2.50732421875,
+          2.71630859375
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.5900896870298311,
+        "readMiBPerSecond": 216.91617869866135,
+        "observedTransferRssBytes": 374001664
+      },
+      {
+        "freshStateStartupSeconds": 1.9018841609940864,
+        "existingStateStartupSeconds": 1.827190359996166,
+        "idleRssBytes": 235671552,
+        "loadAverageBefore": [
+          2.55908203125,
+          2.49072265625,
+          2.708984375
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.6735522079980001,
+        "readMiBPerSecond": 190.03723613415883,
+        "observedTransferRssBytes": 329924608
+      },
+      {
+        "freshStateStartupSeconds": 1.9096856319811195,
+        "existingStateStartupSeconds": 1.7209388730116189,
+        "idleRssBytes": 248553472,
+        "loadAverageBefore": [
+          2.43408203125,
+          2.4658203125,
+          2.69970703125
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.6117525349836797,
+        "readMiBPerSecond": 209.23493190496512,
+        "observedTransferRssBytes": 392642560
+      }
+    ],
+    "rust": [
+      {
+        "freshStateStartupSeconds": 0.3145756459562108,
+        "existingStateStartupSeconds": 0.006403765990398824,
+        "idleRssBytes": 17117184,
+        "loadAverageBefore": [
+          2.66943359375,
+          2.50732421875,
+          2.71826171875
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.19350959901930764,
+        "readMiBPerSecond": 661.4658944501697,
+        "observedTransferRssBytes": 19517440
+      },
+      {
+        "freshStateStartupSeconds": 0.09023084299406037,
+        "existingStateStartupSeconds": 0.006794770015403628,
+        "idleRssBytes": 17063936,
+        "loadAverageBefore": [
+          2.53564453125,
+          2.48193359375,
+          2.708984375
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.06988772301701829,
+        "readMiBPerSecond": 1831.509090213611,
+        "observedTransferRssBytes": 18161664
+      },
+      {
+        "freshStateStartupSeconds": 0.10635809600353241,
+        "existingStateStartupSeconds": 0.006629494018852711,
+        "idleRssBytes": 17244160,
+        "loadAverageBefore": [
+          2.5205078125,
+          2.48193359375,
+          2.70703125
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.15802439104299992,
+        "readMiBPerSecond": 810.0015393520484,
+        "observedTransferRssBytes": 19591168
+      },
+      {
+        "freshStateStartupSeconds": 0.11757067800499499,
+        "existingStateStartupSeconds": 0.00704535300610587,
+        "idleRssBytes": 16994304,
+        "loadAverageBefore": [
+          2.5205078125,
+          2.48193359375,
+          2.70703125
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.18997277499875054,
+        "readMiBPerSecond": 673.7807562206841,
+        "observedTransferRssBytes": 18317312
+      },
+      {
+        "freshStateStartupSeconds": 0.2211214990238659,
+        "existingStateStartupSeconds": 0.006661042047198862,
+        "idleRssBytes": 17043456,
+        "loadAverageBefore": [
+          2.39892578125,
+          2.4580078125,
+          2.69580078125
+        ],
+        "transferBytes": 134217728,
+        "transferSeconds": 0.0947044919594191,
+        "readMiBPerSecond": 1351.5726377039014,
+        "observedTransferRssBytes": 19247104
+      }
+    ]
+  },
+  "summary": {
+    "jvm": {
+      "freshStateStartupSeconds": {
+        "median": 1.9096856319811195,
+        "min": 1.8640479460009374,
+        "max": 2.013512519944925
+      },
+      "existingStateStartupSeconds": {
+        "median": 1.7421976419864222,
+        "min": 1.719647403981071,
+        "max": 1.827190359996166
+      },
+      "idleRssBytes": {
+        "median": 230641664,
+        "min": 217460736,
+        "max": 248553472
+      },
+      "observedTransferRssBytes": {
+        "median": 376262656,
+        "min": 329924608,
+        "max": 392642560
+      },
+      "readMiBPerSecond": {
+        "median": 201.08879338204747,
+        "min": 177.7588141133945,
+        "max": 216.91617869866135
+      }
+    },
+    "rust": {
+      "freshStateStartupSeconds": {
+        "median": 0.11757067800499499,
+        "min": 0.09023084299406037,
+        "max": 0.3145756459562108
+      },
+      "existingStateStartupSeconds": {
+        "median": 0.006661042047198862,
+        "min": 0.006403765990398824,
+        "max": 0.00704535300610587
+      },
+      "idleRssBytes": {
+        "median": 17063936,
+        "min": 16994304,
+        "max": 17244160
+      },
+      "observedTransferRssBytes": {
+        "median": 19247104,
+        "min": 18161664,
+        "max": 19591168
+      },
+      "readMiBPerSecond": {
+        "median": 810.0015393520484,
+        "min": 661.4658944501697,
+        "max": 1831.509090213611
+      }
+    }
+  }
+}

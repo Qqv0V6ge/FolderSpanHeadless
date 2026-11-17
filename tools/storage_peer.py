@@ -86,6 +86,8 @@ def peer(extra=None):
                     token = "private-poll-" + str(state["starts"])
                     state["polls"][token] = 0
                 login = base + "/nc/login/test"
+                if state.get("browserApprovalRequired"):
+                    login += "?flow=" + str(state["starts"])
                 endpoint = base + "/nc/poll"
                 if mode == "other-origin":
                     login = "http://127.0.0.1:1/steal"
@@ -100,6 +102,8 @@ def peer(extra=None):
                 state["polls"][token] += 1
                 if mode == "block-poll":
                     release.wait(5)
+                if state.get("browserApprovalRequired") and token not in state.get("browserApproved", []):
+                    return self.send(404, {})
                 if state["polls"][token] == 1:
                     return self.send(404, {})
                 return self.send(200, {"server": base + ("/sf" if mode == "other-server" else "/nc"),

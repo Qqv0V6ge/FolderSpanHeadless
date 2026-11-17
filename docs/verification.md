@@ -367,3 +367,18 @@ tools/sftp_certificate_parity.py 使用临时合成密钥、loopback 高端口�
 默认 cargo test --locked --all-targets 为 131 项通过、8 项专项默认忽略；普通版和 FOLDERSPAN_STORAGE_BROKER_URL=https://broker.example.test 的 Pro 严格 Clippy 通过。日志 .cache/test-sftp-certificates-all.log、clippy-sftp-certificates.log、clippy-sftp-certificates-pro.log。新增 tests/jvm_lock_portable.rs 通过子进程调用生产 InstanceLock 与真实 Java FileChannel，在 Unicode/空格路径验证两个方向互斥及释放。Linux 专项通过；同一夹具同步到 macOS 9f39fda，在 arm64 与 x64/Rosetta 均通过，日志分别为 .cache/test-jvm-lock-portable.log、macos-9f39fda-arm64-jvm-lock.log、macos-9f39fda-x64-jvm-lock.log。Mac 结果只覆盖该快照未变化的锁模块，不视为本次全部源码已复验。
 
 3.4 完成网络宿主实现及已记录的受控对照。SMB 强制加密共享仍保留固定 JVM/Rust 均返回 500 的已实测行为，不能宣称支持其读写；DFS 不自动跟随。完整计划进度为 19/23；最终统一源码的六目标制品、JS/Wasm 浏览器闭环、公平性能与总矩阵继续在 4.2–4.5 验收，发布仍为开发预览。
+
+
+## 2026-11-17 六目标便携包、Wasm 与性能对照
+
+运行时源码统一为 968245de21a694baf4b65ab0edd87ec8531d6616，未修改固定普通/Pro 源码。Linux fedora x64 默认测试 131 项通过、8 项专项默认忽略；同机 rootless Podman 的 bookworm/ARM64 工具链配合 QEMU 11.1.3，arm64 默认测试同为 131/8，通过后 release 构建成功。源码快照为 .cache/arm64-968245d/source，复用的 target 目录名仍含旧快照编号；结果以 .cache/linux-arm64-968245d-job.log 与退出码 0 为准，不把 QEMU 当成实机。
+
+macOS Mac.lan/M4、/Users/webb/IdeaProjects/FolderSpanHeadlessRust：arm64 和 x64/Rosetta 的同提交默认回归各 130 项通过、7 项专项默认忽略，两个 JVM/Rust 双向锁专项通过，两个 release 构建和实际 --help 启动均通过。Windows DESKTOP-2VFG8ON、C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust：同提交默认回归 129 项通过、7 项默认忽略，双向锁专项和 x64 release 启动通过；两架构 release 均成功，dumpbin 确认均无动态 C 运行库依赖。Windows arm64 运行验收按用户确认豁免。日志为各设备 .cache 下含 968245d 的 tests、jvm-lock、release、release-smoke 文件。
+
+六个便携包保存在主开发机 dist/968245d/，Linux/macOS 为 tar.gz、Windows 为 zip，均带固定 JS（73 文件）、许可证、独立状态说明及内外 SHA-256。逐包读取并验证了全部文件、Web 清单、Cargo.lock 与许可清单、外部校验值，报告为同目录 archive-verification.json。生产许可包数量按 Linux x64/arm64、macOS arm64/x64、Windows x64/arm64 分别为 373/371、370/372、384/383。pageant 0.2.2 的发布包漏带 workspace 许可证，沿用既有 override 机制补入固定 a3766cca2223f851df786e88f823ea08dabfbdea 的 Apache-2.0 原文和出处；仍校验 crate/VCS/文本哈希。ZIP 对 1980 年以前的许可文件采用标准时间戳截断，内容与 SHA 不变；完整打包回归验证该边界，Python 工具回归共 7 项通过。
+
+固定普通 Wasm 已由 --no-daemon、includeProMain=false 构建成功（7m48s）；仅通过仓库外 init 脚本关闭 webpack 最小化，固定源码未改。外部制品 .cache/web-ui-wasm-860e821f 逐文件校验通过，Wasm 树 SHA-256 为 11b31c1b53aa69703122957b665b2d2a5bd5cece4c73410113ab4edccef8fd1a，已记录于 upstream.lock.json；默认包仍携带 JS。浏览器闭环继续在 4.3 验收。
+
+同机性能原始数据见 linux-x64-comparison.json，工具为 tools/benchmark_hosts.py。在本任务编译完成后交替执行 JVM/Rust 各 5 次，使用相同 JS、私有新/既有状态、loopback HTTP、1 MiB 范围和 128 MiB 暖缓存源；空闲 RSS 在已鉴权 WSS 后采样，传输 RSS 每 10 ms 观察。JVM 使用固定生产 AppImage（含 JDK17 裁剪运行时）及默认堆参数，未以完整 JDK 体积代替实际分发体积。中位数：新状态启动 JVM 1.910s / Rust 0.118s，既有状态 1.742s / 0.0067s，空闲 RSS 220.0 / 16.3 MiB，观察传输 RSS 358.8 / 18.4 MiB，读取 201.1 / 810.0 MiB/s。相同 JS 下所测归档约 179.2 / 24.3 MiB。启动轮询为 5 ms，吞吐存在样本波动；这是本机暖缓存范围读取，不外推到公网、全部协议或真实云服务。
+
+4.2、4.4 完成本阶段验收，进度 21/23。JS/Wasm 完整浏览器流程和总矩阵 4.3/4.5 仍未完成，产品继续标记开发预览。

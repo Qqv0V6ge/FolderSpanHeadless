@@ -1,6 +1,8 @@
 import hashlib
 import importlib.util
 import json
+import os
+import zipfile
 from pathlib import Path
 import sys
 import tempfile
@@ -121,6 +123,48 @@ class ArtifactTests(unittest.TestCase):
                 (override / "LICENSE-MIT").write_text("changed")
                 with self.assertRaises(ValueError):
                     collect_licenses.main("x86_64-unknown-linux-gnu")
+
+    def test_windows_package_preserves_files_with_pre_zip_epoch_timestamps(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = "x86_64-pc-windows-msvc"
+            for name in ("LICENSE", "NOTICE", "README.md", "README.en.md", "Cargo.lock"):
+                (root / name).write_text("fixture " + name)
+            (root / "Cargo.toml").write_text('[package]\nversion="0.1.0"\n')
+            for directory in ("docs", "compatibility", "openspec/changes/rust-host-parity"):
+                (root / directory).mkdir(parents=True)
+            (root / "openspec/changes/rust-host-parity/tasks.md").write_text("pending")
+            web = root / "web"
+            web.mkdir()
+            (web / "index.html").write_text("fixed web")
+            files = web_artifact.inventory(web)
+            tree = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            (root / "upstream.lock.json").write_text(json.dumps(
+                {"upstreamCommit": "pinned", "web": {"js": {"treeSha256": tree}}}))
+            (web / web_artifact.MANIFEST).write_text(json.dumps(
+                {"upstreamCommit": "pinned", "protocolVersion": 1, "kind": "js", "files": files}))
+            bundle = root / ".cache/third-party-licenses" / target
+            bundle.mkdir(parents=True)
+            (bundle / "index.json").write_text("[]")
+            (bundle / "bundle.json").write_text(json.dumps({"version": 1, "target": target,
+                "cargoLockSha256": hashlib.sha256((root / "Cargo.lock").read_bytes()).hexdigest(),
+                "files": {"index.json": hashlib.sha256(b"[]").hexdigest()}}))
+            binary = root / "host.exe"
+            header = bytearray(128)
+            header[:2] = b"MZ"
+            header[0x3c:0x40] = (64).to_bytes(4, "little")
+            header[64:68] = b"PE\0\0"
+            header[68:70] = (0x8664).to_bytes(2, "little")
+            binary.write_bytes(header)
+            os.utime(root / "LICENSE", (0, 0))
+            with patch.object(portable, "ROOT", root):
+                output = portable.package(target, binary, web, root / "dist")
+            prefix = "FolderSpanHeadlessRust-0.1.0-windows-x64-preview/"
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(archive.read(prefix + "LICENSE"), b"fixture LICENSE")
+                self.assertEqual(archive.getinfo(prefix + "LICENSE").date_time[0], 1980)
+                sums = archive.read(prefix + "SHA256SUMS").decode()
+                self.assertIn(hashlib.sha256(b"fixture LICENSE").hexdigest() + "  LICENSE", sums)
 
     def test_binary_target_must_match(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -7,6 +7,10 @@
     "js": {
       "treeSha256": "6978168a7f1106b5194483b14532b9e48fb8ce79ba45fe8549e1dda49b40a0ba",
       "fileCount": 73
+    },
+    "wasm": {
+      "treeSha256": "11b31c1b53aa69703122957b665b2d2a5bd5cece4c73410113ab4edccef8fd1a",
+      "fileCount": 69
     }
   },
   "sourceArchiveSha256": {

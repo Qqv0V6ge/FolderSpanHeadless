@@ -11,7 +11,7 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | Local files, metadata, pagination, range I/O, conflicts, path protection | Implemented on Linux | Unicode, symlink, private-ancestor, non-UTF-8 listing and sparse >4 GiB tests; other platforms outstanding |
 | NONE/Zstd streaming | Implemented | Round trip, truncation and trailing data checks; JVM archive interchange outstanding |
 | Persistent RSA/TLS identity | Implemented foundations | Identity/signature and device ALPN/pinning tests; content-format interchange passed, final platform checks remain |
-| JVM/Rust instance exclusion | Linux verified | Bidirectional FileChannel/native lock test and clean shutdown |
+| JVM/Rust instance exclusion | Implemented and measured | Bidirectional locking/release passed on Linux x64, both macOS architectures and Windows x64; Windows arm64 execution waived |
 | HTTP directory | Implemented; Linux and pinned JVM shared checks passed | Origin/root boundaries, HTML/Unicode, 128-entry pages, read-only enforcement, bounded downloads/cancellation and credential-safe redirects |
 | WebDAV | Implemented; Linux and pinned JVM shared checks passed | Basic/Digest/Token and custom headers, XML metadata, path encoding, streaming I/O, COPY/MOVE overwrite rules, upload lengths/backpressure cancellation and no uncertain-write replay |
 | FTP/FTPS | Foundations implemented; Linux and pinned JVM shared checks passed | Active/passive, six encodings, Unix/DOS LIST, hidden/symlink metadata, pages, streams, server copy, move conflicts and cancellation; pinned validity/hostname policy without default CA-path rejection; other LIST dialects, real servers and resume outstanding |
@@ -29,8 +29,8 @@ This preview is not a complete JVM replacement. [routes.json](../compatibility/r
 | UDP, device TLS/framing, direct files, FSAR v2 archives and relay | Implemented; Linux integration passed | ALPN/pinning/signatures, credit/stream limits, pause, terminal markers, incomplete-target cleanup, NONE/Zstd, entry approvals and partial results; JVM/real-device interoperability outstanding |
 | Share/MCP/device listeners | Implemented; Linux integration passed | Shared HTTP/HTTPS port, body limits, loopback-only MCP, approval port, file ranges, 40 interrupted callbacks and port reuse; full Web flow outstanding |
 | Outbound HTTP | Implemented; Linux integration passed | Bounded bodies, lengths/headers, no redirects or automatic retries, explicit capture/pinning, isolation and cancellation |
-| Pinned JS Web | Built and sealed | Production Kotlin JS with webpack minimization disabled; source remained unchanged |
-| Six-target checks and portable tooling | All six have successful builds; final-source verification outstanding | Linux arm64/QEMU 92 at 9d38108; macOS arm64/x64/Rosetta 92 each and Windows x64 91 at 9adf8b7; Windows arm64 cross-release succeeded, execution user-waived; new OAuth code not yet reverified across platforms |
+| Pinned JS/Wasm Web | Both built and sealed from unchanged ordinary source | JS 73 files, Wasm 69; pins in upstream.lock.json; default archives carry JS |
+| Six-target checks and portable archives | Consistent runtime source builds and archive checks passed | 968245d: Linux x64/arm64-QEMU 131 tests each, macOS arm64/x64-Rosetta 130 each, Windows x64 129; Windows arm64 cross release/archive verified with execution waived; ignored tests are listed separately |
 | Real Web application flows / Wasm / comparative performance | Outstanding | JS login/list/create/rename passed; complete flows and Wasm outstanding; native measurements are one sample without JVM comparison |
 
 Windows now uses NT atomic rename while retaining the destination directory handle; file/directory/cross-directory/no-replacement and junction rejection tests passed. Default tests do not establish full browser/platform-permission/real-service acceptance. This remains a preview.
