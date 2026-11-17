@@ -99,6 +99,7 @@ impl Storage {
         account: &str,
         library: &str,
     ) -> Result<String> {
+        Kind::protocol(protocol)?.available(self.broker.as_deref())?;
         account_id(account)?;
         let lock = {
             let mut locks = self.refresh_locks.lock().unwrap();
@@ -754,6 +755,21 @@ mod tests {
         store.finish_cleanup().await;
         assert_eq!(peer.state.cancels.load(Ordering::SeqCst), 3);
         assert_eq!(store.pending.available_permits(), 32);
+    }
+
+    #[cfg(not(feature = "pro"))]
+    #[tokio::test]
+    async fn ordinary_edition_gate_precedes_missing_account_validation() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Storage::load(root.path()).unwrap();
+        assert_eq!(
+            Reply::from_error(store.cloud_token("GoogleDrive", "", "").await.unwrap_err()).status,
+            409
+        );
+        assert_eq!(
+            Reply::from_error(store.cloud_token("Dropbox", "", "").await.unwrap_err()).status,
+            409
+        );
     }
     #[test]
     fn broker_urls_enforce_tls_or_exact_loopback_and_exclude_credentials() {

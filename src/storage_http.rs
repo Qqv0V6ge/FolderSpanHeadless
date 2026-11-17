@@ -91,48 +91,61 @@ pub(crate) async fn read_file(
             current = next;
             continue;
         }
-        ensure!(
-            response.status().is_success(),
-            ResourceUnavailable("Storage download failed")
-        );
-        let expected = response
-            .content_length()
-            .map(i64::try_from)
-            .transpose()?
-            .unwrap_or(if size >= 0 { size } else { -1 });
-        ensure!(
-            size < 0 || expected < 0 || size == expected,
-            ResourceUnavailable("Storage file size changed")
-        );
-        let mut received = 0i64;
-        let mut body = response.bytes_stream();
-        while let Some(part) = body.next().await {
-            let part = part.map_err(|_| PlatformFailure)?;
-            for bytes in part.chunks(65536) {
-                ensure!(
-                    expected < 0 || bytes.len() as i64 <= expected - received,
-                    ResourceUnavailable("Storage download length exceeded")
-                );
-                output
-                    .send(Ok((bytes.to_vec(), expected)))
-                    .await
-                    .map_err(|_| PlatformFailure)?;
-                received = received
-                    .checked_add(bytes.len() as i64)
-                    .context(PlatformFailure)?;
-            }
-        }
-        ensure!(
-            expected < 0 || received == expected,
-            ResourceUnavailable("Storage download ended early")
-        );
-        if received == 0 {
-            output
-                .send(Ok((vec![], 0)))
-                .await
-                .map_err(|_| PlatformFailure)?;
-        }
-        return Ok(());
+        let mut delivered = false;
+        return stream_file(response, size, output, &mut delivered).await;
     }
     Err(ResourceUnavailable("Too many storage redirects").into())
+}
+
+pub(crate) async fn stream_file(
+    response: Response,
+    size: i64,
+    output: &tokio::sync::mpsc::Sender<crate::networks::DownloadPart>,
+    delivered: &mut bool,
+) -> Result<()> {
+    use anyhow::Context;
+    if !response.status().is_success() {
+        return Err(anyhow::Error::new(HttpStatus(response.status().as_u16()))
+            .context(ResourceUnavailable("Storage download failed")));
+    }
+    let expected = response
+        .content_length()
+        .map(i64::try_from)
+        .transpose()?
+        .unwrap_or(if size >= 0 { size } else { -1 });
+    ensure!(
+        size < 0 || expected < 0 || size == expected,
+        ResourceUnavailable("Storage file size changed")
+    );
+    let mut received = 0i64;
+    let mut body = response.bytes_stream();
+    while let Some(part) = body.next().await {
+        let part = part.context(PlatformFailure)?;
+        for bytes in part.chunks(65536) {
+            ensure!(
+                expected < 0 || bytes.len() as i64 <= expected - received,
+                ResourceUnavailable("Storage download length exceeded")
+            );
+            output
+                .send(Ok((bytes.to_vec(), expected)))
+                .await
+                .context(PlatformFailure)?;
+            *delivered = true;
+            received = received
+                .checked_add(bytes.len() as i64)
+                .context(PlatformFailure)?;
+        }
+    }
+    ensure!(
+        expected < 0 || received == expected,
+        ResourceUnavailable("Storage download ended early")
+    );
+    if received == 0 {
+        output
+            .send(Ok((vec![], 0)))
+            .await
+            .context(PlatformFailure)?;
+    }
+
+    Ok(())
 }

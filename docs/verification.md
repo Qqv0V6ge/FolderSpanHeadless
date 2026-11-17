@@ -259,3 +259,20 @@ PKCE 使用 32 字节安全随机 verifier 和 SHA-256 challenge。start/poll/ca
 跨平台快照另行复核：9adf8b7 在 Mac.lan、/Users/webb/IdeaProjects/FolderSpanHeadlessRust 的 arm64 与 x86_64/Rosetta 默认套件各 92 项通过；DESKTOP-2VFG8ON、C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust 的 x64 默认套件 91 项通过。Windows 同一提交在 MSVC x64_arm64 环境、LLVM Clang 19.1.5、静态 CRT 下的 aarch64-pc-windows-msvc release 成功（8 分 13 秒），产物 18,235,904 字节；用户已跳过该目标实机行为验收。加上此前 Linux 两架构、macOS 两架构及 Windows x64 release，六目标均有成功构建记录，但各快照不同，不能替代最终统一源码验收。OAuth 阶段新增源码还需跨平台复验。
 
 Nextcloud/账号/WebDAV 三认证共用回归也在固定 JVM 与默认 Rust release 通过（.cache/shared-cloud-regression-oauth.log）；3096 个固定上游文件逐项 SHA-256 校验未变。
+
+
+## Google Drive/Dropbox 文件与受保护续传（2026-11-17）
+
+在同一 Linux 主开发机和 Rust 工作副本接通两家官方云盘的基础文件和续传层；普通版仍在网络请求前拒绝官方授权。复用既有无代理、无自动重试的 HTTP 客户端、文件流长度检查和账号存储，不新增 Cargo 依赖。Google API 的稳定 ID/父链、Dropbox 的 ID/大小写无关命名空间、所选祖先、重复名称、根目录不可变规则及非普通文件检查按固定源实现。目录/文件操作保留 Unicode 和尾部空白，不以展示路径覆盖用户选定的文件 ID。
+
+Google 使用 256 KiB 对齐的 resumable PUT 与 Range 确认；Dropbox 使用 upload_session/start、append_v2 的确认偏移和独立 finish。最终写已执行但响应失败时保留 UNCERTAIN，后续仅查询、不自动重放；Dropbox 的 closed 状态仍保持不确定。取消按固定源仅在本地封禁会话秘密。读重试保留两家差异：Dropbox 只在尚未交付数据时按 250/500 ms 回退重试，Google 元数据不添加此重试。Google CDN 跳转移除原始域凭据；任意其他域拒绝。所有数据流按 64 KiB 向管理通道交付。
+
+上传秘密保存在既有 AES-256-GCM 受保护状态中，不进入管理响应/任务引用。记录绑定任务、Runtime 所有者、连接、源/目标、源版本、后端账号/根、总长度和后端确认偏移；载入后先查询后端再恢复句柄。保存/删除失败保持旧内存状态，从磁盘重新加载状态的测试通过。上传资源关闭等待当前写者，跨会话句柄拒绝，错误句柄类型在偏移校验之前拒绝。共享 StorageReference 序列化补齐固定源的默认字段，严格拒绝未声明引用字段。
+
+共用契约：python3 tools/cloud_parity.py --java-home /home/webb/.jdks/corretto-17.0.20.1。四个组合（固定 JVM/Rust × GoogleDrive/Dropbox）均通过基础 I/O、所选 ID/根/祖先边界、重复名称、字面 Unicode/尾空白、重命名/移动、续传偏移、加密记录绑定/重连恢复、已知不确定提交后查询、取消和有界读重试。JVM 使用固定公共 provider 和公开模型，外部 Kotlin 测试桥只注入 HTTP 传输；不更改固定源码或端点校验、不安装 Pro 原源码。Rust 桥只编入测试且默认忽略，需明确测试环境标志才读取命令。证据为 .cache/shared-cloud-provider-final.log。
+
+另有实际 Socket 在最终写落地后直接断连的 Rust 回归，两家后端均只写一次并保留可查询状态（.cache/test-cloud-fixed.log）。全量回归、普通/Pro 严格 Clippy、格式检查和 release 构建通过；Nextcloud/Seafile 高级共用回归，以及 Nextcloud/账号/WebDAV 回归分别见 .cache/shared-nextcloud-advanced-cloud-regression.log、shared-seafile-advanced-cloud-regression.log、shared-storage-cloud-final.log。普通版缺省账号的 Pro 门禁错误优先级回归已修正并覆盖。
+
+这些是合成服务契约证据，不代表真实云服务、浏览器、全部权限组合或最终跨平台验收。两家官方云盘历史版本和原生分享尚未接通；3.6 总项保持未完成。文件内容加密仍未实现；账号/上传记录加密不等同于内容加密。Linux 阶段之外的源码复验继续排在最终六目标验收。
+
+进一步使用隔离的 JVM Preferences 和 Rust 受限目录执行进程退出/重新启动，四组合均重新查询并恢复已保存上传，见 .cache/shared-cloud-provider-restart.log。Rust 默认全量为 109 项通过；测试桥单独运行，默认忽略，不计入该数。

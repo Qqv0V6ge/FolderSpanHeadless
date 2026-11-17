@@ -1,0 +1,162 @@
+"""Provider contracts shared by the pinned JVM and Rust using test-only transport injection."""
+import base64
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import time
+from cloud_peer import cloud_peer
+
+class Bridge:
+    def __init__(self, command, root, log, env=None):
+        self.command, self.root, self.environment = command, root, env
+        self.log = Path(log)
+        self.error = self.log.open("wb")
+        self.process = subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=self.error, bufsize=0)
+        self.buffer = b""
+    def call(self, op, status=200, **value):
+        self.process.stdin.write((json.dumps({"op": op, **value}, separators=(",", ":"))+"\n").encode())
+        self.process.stdin.flush()
+        deadline = time.monotonic()+25
+        while True:
+            while b"\n" not in self.buffer:
+                remaining = deadline-time.monotonic()
+                if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
+                    raise TimeoutError("provider contract response timed out; inspect "+str(self.log))
+                part = os.read(self.process.stdout.fileno(), 65536)
+                if not part:
+                    raise RuntimeError("provider contract bridge exited; inspect "+str(self.log))
+                self.buffer += part
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            if not line.startswith(b"@CLOUD@"): continue
+            result = json.loads(line[len(b"@CLOUD@"):])
+            assert result["status"] == status, (op, status, result)
+            return result.get("value")
+    def restart(self):
+        command, root, log, env = self.command, self.root, self.log, self.environment
+        self.close()
+        self.__init__(command, root, log, env)
+
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.process.stdin.write(b'{"op":"quit"}\n')
+                self.process.stdin.close()
+                self.process.wait(timeout=5)
+            except (BrokenPipeError, subprocess.TimeoutExpired):
+                self.process.kill()
+                self.process.wait()
+        self.error.close()
+
+def cloud(bridge, protocol):
+    with cloud_peer() as (base, state):
+        prefix = "id:" if protocol == "Dropbox" else ""
+        config = {"protocol": protocol, "host": "https://unused.example.test", "username": "", "password": "",
+                  "extras": {"cloud": {"accountId": "official_fixture_account_123456", "rootId": prefix+"R" if prefix else "root",
+                                       "connectionId": "fixture"}}}
+        def init():
+            bridge.call("init", base=base, config=config)
+        def path(value, identifier=None, parent=None):
+            selected = {"path": value}
+            if identifier is not None:
+                selected["reference"] = {"id": prefix+identifier}
+                if parent is not None: selected["reference"]["parentId"] = prefix+parent
+            return selected
+        def blob(data): return base64.b64encode(data).decode()
+        def calls(name):
+            return sum(call["path"].endswith(name) for call in state.calls)
+        init()
+        entries = bridge.call("list", path=path("/"))
+        assert [e["reference"]["id"] for e in entries if e["name"] == "same.txt"] == [prefix+"A", prefix+"B"]
+        for entry in entries:
+            assert set(entry["reference"]) == {"id", "parentId", "ancestorId", "ancestorPath", "content"}
+        bridge.call("stat", status=409, path=path("/same.txt"))
+        assert bridge.call("stat", path=path("/stale-label", "B", "R"))["name"] == "same.txt"
+        assert base64.b64decode(bridge.call("download", path=path("/stale-label", "B", "R"), size=7)) == b"payload"
+        bridge.call("stat", status=409, path=path("/outside", "O"))
+        destination = {"path": "/target/new.txt", "reference": {"ancestorId": prefix+"P", "ancestorPath": "/target"}}
+        bridge.call("move", path=path("/source/old.txt", "F", "S"), destination=destination)
+        assert bridge.call("stat", path=path("/target/new.txt", "F", "P"))["name"] == "new.txt"
+        bridge.call("move", status=400, path=path("/target/new.txt", "F", "P"), destination=destination)
+        data = bytes(n % 251 for n in range(300001))
+        target = "/新 😀 .bin "
+        bridge.call("upload", path=path(target), bytes=blob(data))
+        entry = next(e for e in bridge.call("list", path=path("/")) if e["name"] == target[1:])
+        exact = {"path": target, "reference": entry["reference"]}
+        assert base64.b64decode(bridge.call("download", path=exact, size=len(data))) == data
+        bridge.call("rename", path=exact, destination="/尾部 .txt ")
+        exact["path"] = "/尾部 .txt "
+        bridge.call("upload", path=exact, bytes=blob(b"replacement"))
+        assert base64.b64decode(bridge.call("download", path=exact, size=11)) == b"replacement"
+        bridge.call("delete", path=exact, directory=False)
+        bridge.call("mkdir", path=path("/folder"))
+        bridge.call("mkdir", path=path("/folder"))
+        bridge.call("delete", path=path("/folder"), directory=True)
+        bridge.call("create", path=path("/zero"))
+        assert bridge.call("stat", path=path("/zero"))["size"] == 0
+
+        session = bridge.call("upload-start", path=path("/resume.bin"), size=524289)
+        assert not any(word in json.dumps(session) for word in ("private-", "upload_id", "secret", "binding"))
+        handle = session["handle"]
+        bridge.call("upload-chunk", status=400, handle=handle, offset=1, bytes=blob(b"x"))
+        session = bridge.call("upload-chunk", handle=handle, offset=0, bytes=blob(b"3"*262144))
+        assert session["confirmedOffset"] == 262144
+        session = bridge.call("upload-query", handle=handle)
+        assert session["confirmedOffset"] == 262144
+        if protocol == "GoogleDrive":
+            assert bridge.call("upload-finish", handle=handle)["status"] == "UPLOADING"
+        else: bridge.call("upload-finish", status=400, handle=handle)
+
+        owner = bridge.call("owner")
+        reference = {"sessionId": "12345678-1234-1234-1234-123456789abc", "ownerRuntimeId": owner,
+                     "connectionId": "network:"+protocol+":fixture", "source": {},
+                     "target": {"path": "/resume.bin"}, "sourceVersion": "size-time", "confirmedOffset": 262144}
+        bridge.call("persistence-save", taskKey=17, reference=reference, handle=handle)
+        bridge.call("persistence-load", status=409, taskKey=18, reference=reference)
+        bridge.call("persistence-load", status=409, taskKey=17, reference={**reference, "sourceVersion": "changed"})
+        bridge.call("persistence-save", status=400, taskKey=17, reference={**reference, "confirmedOffset": 1}, handle=handle)
+        session = bridge.call("persistence-load", taskKey=17, reference=reference)
+        handle = session["handle"]
+        assert session["confirmedOffset"] == 262144
+        bridge.restart()
+        init()
+        session = bridge.call("persistence-load", taskKey=17, reference=reference)
+        handle = session["handle"]
+        assert session["confirmedOffset"] == 262144
+
+        state.mode = "final-failure"
+        session = bridge.call("upload-chunk", handle=handle, offset=262144, bytes=blob(b"7"*262145))
+        if protocol == "Dropbox": session = bridge.call("upload-finish", handle=handle)
+        assert session["status"] == "UNCERTAIN"
+        before = len(state.calls)
+        state.mode = ""
+        session = bridge.call("upload-query", handle=handle)
+        assert len(state.calls) == before+1
+        if protocol == "GoogleDrive":
+            assert session["status"] == "COMPLETED" and session["confirmedOffset"] == 524289
+            assert bridge.call("upload-finish", handle=handle)["status"] == "COMPLETED"
+        else:
+            assert session["status"] == "UNCERTAIN"
+            bridge.call("upload-finish", status=400, handle=handle)
+        bridge.call("persistence-delete", taskKey=17, reference=reference)
+        assert bridge.call("persistence-load", taskKey=17, reference=reference) is None
+        cancel = bridge.call("upload-start", path=path("/cancel"), size=10)
+        assert bridge.call("upload-cancel", handle=cancel["handle"])["status"] == "CANCELLED"
+        bridge.call("upload-query", status=400, handle=cancel["handle"])
+
+        state.mode = "cursor-cycle"
+        bridge.call("list", status=409, path=path("/"))
+        state.mode = "duplicate-id"
+        bridge.call("list", status=409, path=path("/"))
+        state.mode = "read-retry"
+        state.retry_seen = 0
+        bridge.call("stat", status=500 if protocol == "GoogleDrive" else 200, path=path("/same.txt", "B"))
+        if protocol == "GoogleDrive":
+            state.mode = "cdn"
+            assert base64.b64decode(bridge.call("download", path=path("/same.txt", "B"), size=7)) == b"payload"
+            state.mode = "evil-redirect"
+            bridge.call("download", status=409, path=path("/same.txt", "B"), size=7)
+        state.mode = ""
+        assert not state.failures, state.failures

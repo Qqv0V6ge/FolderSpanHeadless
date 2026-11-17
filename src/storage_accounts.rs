@@ -1,4 +1,5 @@
 mod oauth;
+mod uploads;
 use crate::{
     account_cipher::{AccountCipher, MAGIC, OVERHEAD},
     config::{private_directory, random_id, write_private},
@@ -99,6 +100,8 @@ struct State {
     version: u32,
     #[serde(default)]
     upload_owner: String,
+    #[serde(default)]
+    uploads: BTreeMap<String, uploads::Record>,
     accounts: BTreeMap<String, Credential>,
     generations: BTreeMap<String, String>,
 }
@@ -107,6 +110,7 @@ impl Default for State {
         Self {
             version: 1,
             upload_owner: String::new(),
+            uploads: BTreeMap::new(),
             accounts: BTreeMap::new(),
             generations: BTreeMap::new(),
         }
@@ -1125,5 +1129,34 @@ mod upload_owner_tests {
         std::fs::create_dir(broken.path().join("storage-accounts.json")).unwrap();
         assert!(store.upload_owner().is_err());
         assert!(store.state.lock().unwrap().upload_owner.is_empty());
+    }
+}
+
+#[cfg(test)]
+impl Storage {
+    pub(crate) fn cloud_fixture(directory: &Path, protocol: &str) -> Arc<Self> {
+        let mut store = Self::load(directory).unwrap();
+        Arc::get_mut(&mut store).unwrap().broker = Some("https://broker.example.test".into());
+        store
+            .install(
+                Credential {
+                    id: "official_fixture_account_123456".into(),
+                    kind: Kind::protocol(protocol).unwrap(),
+                    provider_account_id: "alice".into(),
+                    label: "Alice".into(),
+                    username: String::new(),
+                    server: String::new(),
+                    access_token: "private-cloud-token".into(),
+                    expires_at: i64::MAX,
+                    broker_url: String::new(),
+                    broker_grant: String::new(),
+                    read_only: false,
+                    library_id: String::new(),
+                    requires_authorization: false,
+                },
+                None,
+            )
+            .unwrap();
+        store
     }
 }

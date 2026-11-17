@@ -46,3 +46,5 @@ pub mod seafile;
 mod storage_http;
 
 mod account_cipher;
+
+pub mod cloud;

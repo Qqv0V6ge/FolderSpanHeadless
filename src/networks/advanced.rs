@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Path {
     pub path: String,
-    #[serde(default)]
+    #[serde(default, serialize_with = "super::serialize_reference")]
     pub reference: Option<Value>,
 }
 impl Path {
@@ -192,6 +192,7 @@ impl Request {
 impl Client {
     async fn advanced_capabilities(&self, path: &Path) -> Result<Capabilities> {
         match self {
+            Self::OfficialCloud(c) => c.advanced_capabilities(path).await,
             Self::Nextcloud(c) => c.advanced_capabilities(path).await,
             Self::Seafile(c) => c.advanced_capabilities(path).await,
             _ => Ok(Capabilities::default()),
@@ -259,16 +260,21 @@ pub(super) async fn handle(
     session: &Arc<Session>,
 ) -> Result<Reply> {
     if method == "PUT" && operation == "upload-chunk" {
-        let _ = session.resource_value(query.get("handle").context("upload handle required")?)?;
-        // No resumable session can be created by the ordinary providers implemented here.
-        return Err(ResourceUnavailable("not an upload handle").into());
+        let handle = query.get("handle").context("upload handle required")?;
+        return super::resumable::update(
+            session,
+            handle,
+            operation,
+            query.get("offset").map(String::as_str),
+            body,
+        )
+        .await;
     }
     ensure!(method == "POST", "unsupported storage operation method");
     let input: Request = serde_json::from_slice(body)?;
     input.validate()?;
     if ["upload-query", "upload-finish", "upload-cancel"].contains(&operation) {
-        let _ = session.resource_value(&input.handle)?;
-        return Err(ResourceUnavailable("not an upload handle").into());
+        return super::resumable::update(session, &input.handle, operation, None, &[]).await;
     }
     let network = session.resource::<Network>(&input.handle)?;
     ensure!(
@@ -288,21 +294,16 @@ pub(super) async fn handle(
             reference.get("connectionId").and_then(Value::as_str) == Some(&network.identity),
             "upload connection changed"
         );
-        if operation == "upload-persistence-save" {
-            let _ = session.resource_value(&input.upload_handle)?;
-            return Err(ResourceUnavailable("not an upload handle").into());
-        }
-        validate_upload_reference(reference)?;
-        ensure!(
-            reference["ownerRuntimeId"].as_str() == Some(&store.upload_owner()?),
-            ResourceUnavailable("Upload session belongs to another Runtime")
-        );
-        let _ = input.task_key;
-        return Ok(match operation {
-            "upload-persistence-load" => Reply::json(Value::Null),
-            "upload-persistence-delete" => Reply::json(true),
-            _ => Reply::error(404, "not_found", "unknown storage persistence operation"),
-        });
+        return super::resumable::persistence(
+            session,
+            store,
+            &input.handle,
+            operation,
+            input.task_key,
+            reference,
+            &input.upload_handle,
+        )
+        .await;
     }
     if operation == "version-restore" {
         ensure!(input.version.is_some(), "storage version required");
@@ -389,8 +390,7 @@ pub(super) async fn handle(
                 Reply::json(json!({}))
             }
             "upload-start" => {
-                let _ = input.size;
-                return Err(PlatformFailure.into());
+                super::resumable::start(session, &input.handle, &input.path, input.size).await?
             }
             _ => Reply::error(404, "not_found", "unknown advanced storage operation"),
         })
@@ -400,7 +400,7 @@ pub(super) async fn handle(
         result=result=>result,
     }
 }
-fn validate_upload_reference(v: &Value) -> Result<()> {
+pub(crate) fn validate_upload_reference(v: &Value) -> Result<()> {
     ensure!(v.is_object(), "invalid upload reference");
     let allowed = [
         "schemaVersion",
