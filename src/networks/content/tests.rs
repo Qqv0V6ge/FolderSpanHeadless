@@ -37,12 +37,35 @@ async fn call(
             .to_owned();
         return Ok(Reply::json(true));
     }
-    if matches!(op, "upload-file" | "download-file" | "stat") {
+    if matches!(
+        op,
+        "upload-file" | "download-file" | "stat" | "provider-list" | "provider-mutate"
+    ) {
         use std::sync::atomic::AtomicU64;
         use tokio::sync::mpsc;
         let config: Config = serde_json::from_value(config.clone().context("config required")?)?;
         let client = Client::create(&config, Some(store), session, "")?;
         let path: Path = serde_json::from_value(input["path"].clone())?;
+        if op == "provider-list" {
+            return Ok(Reply::json(
+                client.list(&path.path, path.reference.as_ref()).await?,
+            ));
+        }
+        if op == "provider-mutate" {
+            let destination: Path = serde_json::from_value(input["destination"].clone())?;
+            return Ok(Reply::json(
+                client
+                    .mutate(
+                        input["operation"].as_str().context("operation required")?,
+                        &path.path,
+                        &destination.path,
+                        input["directory"].as_bool().unwrap_or(false),
+                        path.reference.as_ref(),
+                        destination.reference.as_ref(),
+                    )
+                    .await?,
+            ));
+        }
         if op == "stat" {
             return Ok(Reply::json(client.stat(&path).await?));
         }

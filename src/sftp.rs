@@ -387,7 +387,11 @@ impl Sftp {
                 Err(SftpError::Status(s)) if s.status_code == StatusCode::Eof => break,
                 Err(_) => return Err(PlatformFailure.into()),
             };
+            if page.files.is_empty() && page.end {
+                break;
+            }
             ensure!(!page.files.is_empty(), PlatformFailure);
+            let end = page.end;
             for file in page.files {
                 if !safe_segment(&file.filename) {
                     continue;
@@ -402,7 +406,7 @@ impl Sftp {
                 let attrs = file.attrs;
                 let kind = attrs.file_type();
                 let dir = kind.is_dir();
-                let date = i64::from(attrs.mtime.unwrap_or(0)) * 1000;
+                let date = attrs.mtime.unwrap_or(0);
                 let name = file.filename;
                 let full = if target.ends_with('/') {
                     format!("{target}{name}")
@@ -422,9 +426,12 @@ impl Sftp {
                     updated_date: date,
                     is_hidden: name.starts_with('.'),
                     is_symbolic_link: kind.is_symlink(),
-                    is_symbolic_link_known: attrs.permissions.is_some_and(|p| p & 0xf000 != 0),
+                    is_symbolic_link_known: attrs.type_known(),
                     reference: None,
                 });
+            }
+            if end {
+                break;
             }
         }
         status(raw.close(handle).await)?;

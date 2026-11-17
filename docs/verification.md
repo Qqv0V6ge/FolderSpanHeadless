@@ -347,3 +347,12 @@ Dropbox/Nextcloud 的旧清单守卫改为 provider 直接读取所选根下的 
 两个专项通过缺失、存在、空清单、非法修订/弱 ETag、权限错误、已知长度超限及 chunked 超限；Dropbox 还覆盖有界只读重试。tools/cloud_parity.py 的四组 JVM/Rust × GoogleDrive/Dropbox 契约均通过，Dropbox 增加同一直接读取矩阵。日志 .cache/shared-cloud-manifest.log。完整默认回归 129 项通过、6 项默认忽略；普通版/Pro 严格 Clippy 通过；日志 .cache/test-legacy-manifest-all.log、clippy-legacy-manifest.log、clippy-legacy-manifest-pro.log。真实 WebSocket 用例额外验证私有暂存原子发布到已有目标及 Unix 0600，日志 .cache/test-content-atomic-runtime.log。3.7 完成实现和本阶段受控契约，全部平台与完整浏览器验收继续在 4.2/4.3 跟踪。
 
 平台证据分别记录源码：Windows DESKTOP-2VFG8ON 的 470dcbc 默认测试 125 项通过、5 项忽略；9f39fda 的取消夹具专项和严格 Clippy 通过。macOS Mac.lan/M4 的 9f39fda 在 arm64 和 x64/Rosetta 各 126 项通过、5 项忽略。470dcbc 的 Mac 夹具曾因 /var 路径别名被 no-follow 拒绝；9f39fda 仅将夹具临时目录真实化，保留生产防护。目录分别为 C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust 和 /Users/webb/IdeaProjects/FolderSpanHeadlessRust；命令为 cargo test --offline --locked --all-targets（Mac 分别指定目标，单任务、关闭增量和调试信息）。这些结果不等于此后新守卫或最终统一提交已跨平台验收。
+
+
+## 2026-11-17 SFTP v3–v6 协商与报文
+
+固定 JVM 的 Apache SSHD 2.19.0 通过 CURRENT selector 从 v6 发起协商；已将 Rust 原有 v3 编解码扩展为协商并解析 v3/v4/v5/v6。改动在既有有界 codec：版本化 ATTRS、独立文件类型、64 位秒和亚秒时间、ACL/扩展边界、v4 属性请求与默认类型、v5/v6 OPEN 权限/创建方式和 RENAME 标志、v6 NAME/DATA 结束标志。版本不在 3–6、保留标志、截断/超限包、响应 ID 不匹配和未知文件类型继续失败，不降低目录逐级 no-follow。
+
+tools/sftp_version_parity.py 使用同一真实 Apache 服务端分别强制四个版本，对固定生产 JVM provider 和 Rust provider 执行相同测试。八组全部通过中文/隐藏项、时间、空目录、符号链接拒绝、尾空白名称、复制/重命名/删除及 2 MiB 上传下载；日志 .cache/shared-sftp-versions-final.log。复用既有内容测试桥的 provider IO 与编译入口，不添加生产测试开关。Kotlin 夹具的 AuthorityException 映射按真实 WebUiRequestHandler 的 403 补齐。
+
+原有四项 SFTP v3 集成仍通过，五项 codec 向量覆盖富属性、64 位时间、亚秒、ACL、扩展、逐字节截断、类型不可猜测、版本范围及结束标志；完整默认回归 131 项通过、6 项默认忽略。默认/Pro 严格 Clippy 通过。证据 .cache/test-sftp-v3-after-version-negotiation.log、test-sftp-version-vectors.log、test-sftp-versions-all.log、clippy-sftp-versions.log、clippy-sftp-versions-pro.log。主机证书的协商/验证/固定仍在继续，3.4 不提前勾选。

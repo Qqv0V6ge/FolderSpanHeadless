@@ -325,21 +325,25 @@ def publication_recovery_contract(bridges):
             assert not state["failures"], state["failures"]
             print(name+": uncertain commit reconciliation, restart unlock and rollback detection passed", flush=True)
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--java-home", type=Path, required=True)
-    args = parser.parse_args()
+def compile_bridge(java_home):
     production = os.pathsep.join(p for p in (ROOT/".cache/jvm-classpath.txt").read_text().strip().split(os.pathsep)
                                 if Path(p).exists())
     cache = Path.home()/".gradle/caches/modules-2/files-2.1"
     compiler = str(next(cache.glob("org.jetbrains.kotlin/kotlin-compiler-embeddable/2.4.21/*/kotlin-compiler-embeddable-2.4.21.jar")))
-    java = args.java_home/"bin/java"
+    java = java_home/"bin/java"
     output = ROOT/".cache/content-location-jvm-bridge"
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run([java, "-Xmx512m", "-cp", compiler+os.pathsep+production,
         "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib", "-no-reflect", "-jvm-target", "17",
         "-classpath", production, "-Xfriend-paths="+str(ROOT/".cache/upstream/core/build/libs/core-jvm.jar"),
         "-d", output, ROOT/"tools/ContentLocationContractMain.kt"], check=True, cwd=ROOT)
+    return java,output,production
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--java-home", type=Path, required=True)
+    args = parser.parse_args()
+    java,output,production=compile_bridge(args.java_home)
     with tempfile.TemporaryDirectory(prefix="content-location-parity-", dir=ROOT/".cache") as temp:
         state = Path(temp)
         commands = [

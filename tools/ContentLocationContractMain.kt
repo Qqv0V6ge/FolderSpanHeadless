@@ -54,6 +54,29 @@ fun main(args: Array<String>) = runBlocking {
                         handle = exchange("open").second.jsonObject["id"]!!.jsonPrimitive.content
                         200 to JsonPrimitive(true)
                     }
+                    "provider-list" -> {
+                        val provider=provider()
+                        try { 200 to json.encodeToJsonElement(provider.list(json.decodeFromJsonElement<StoragePath>(input["path"]!!)).getOrThrow()) }
+                        finally { provider.close() }
+                    }
+                    "provider-mutate" -> {
+                        val provider=provider()
+                        try {
+                            val path=json.decodeFromJsonElement<StoragePath>(input["path"]!!)
+                            val target=json.decodeFromJsonElement<StoragePath>(input["destination"]!!)
+                            val directory=input["directory"]!!.jsonPrimitive.boolean
+                            val result=when(text("operation")){
+                                "/mkdir"->provider.createFolder(path)
+                                "/create"->provider.createFile(path)
+                                "/rename"->provider.rename(path,target.path)
+                                "/copy"->provider.copyFile(path,target)
+                                "/delete"->provider.delete(path,directory)
+                                "/delete-empty-directory"->provider.deleteEmptyDirectory(path)
+                                else->error("Unknown fixture operation")
+                            }.getOrThrow()
+                            200 to JsonPrimitive(result)
+                        } finally { provider.close() }
+                    }
                     "upload-file" -> {
                         val provider = provider()
                         try { 200 to JsonPrimitive(provider.upload(text("source"),
@@ -100,6 +123,7 @@ fun main(args: Array<String>) = runBlocking {
             } catch (error: Exception) {
                 System.err.println(operation + ": " + error.javaClass.simpleName + ": " + error.message)
                 val status = when (error) {
+                    is com.folderspan.exception.AuthorityException -> 403
                     is StorageContentException, is IllegalArgumentException -> 400
                     is IllegalStateException -> 409
                     else -> 500
