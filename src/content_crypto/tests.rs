@@ -241,6 +241,43 @@ fn bridge_call(input: &Value) -> Result<Value> {
     let key = || -> Result<[u8; 32]> { Ok(STANDARD.decode(text("key")?)?.as_slice().try_into()?) };
     let bytes = || -> Result<Vec<u8>> { Ok(STANDARD.decode(text("bytes")?)?) };
     match text("op")? {
+        "encode-commit" => {
+            let record = serde_json::from_value(input["record"].clone())?;
+            Ok(json!(
+                STANDARD.encode(crate::content_history::encode(&record, &key()?)?)
+            ))
+        }
+        "decode-commit" => Ok(serde_json::to_value(crate::content_history::decode(
+            &bytes()?,
+            &key()?,
+            text("id")?,
+        )?)?),
+        "object-scope" => Ok(json!(crate::content_history::object_scope(
+            text("id")?,
+            text("objectId")?
+        )?)),
+        "history" | "history-heads" => {
+            let history = crate::content_history::History::replay(
+                text("id")?,
+                serde_json::from_value(input["records"].clone())?,
+            )?;
+            if text("op")? == "history-heads" {
+                let heads: std::collections::BTreeMap<_, _> = history
+                    .heads()
+                    .iter()
+                    .map(|(id, heads)| {
+                        let mut heads = heads.clone();
+                        heads.sort();
+                        (id, heads)
+                    })
+                    .collect();
+                Ok(serde_json::to_value(heads)?)
+            } else {
+                Ok(json!(history.live_entries()?.into_iter().map(|record|
+                    Ok(json!({"entryId":record.entry_id,"operationId":record.operation_id,"path":history.path(record)?}))
+                ).collect::<Result<Vec<_>>>()?))
+            }
+        }
         "encrypt" => {
             let mut source = std::fs::File::open(text("source")?)?;
             let mut destination = std::fs::File::create(text("destination")?)?;

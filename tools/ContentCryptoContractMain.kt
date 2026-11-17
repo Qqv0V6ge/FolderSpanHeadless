@@ -21,6 +21,21 @@ fun main() {
         fun bytes() = decoder.decode(text("bytes"))
         val result = try {
             val value: JsonElement = when (operation) {
+                "encode-commit" -> JsonPrimitive(encoder.encodeToString(StorageContentCommitCodec.encode(
+                    json.decodeFromJsonElement<StorageContentCommit>(input["record"]!!), key())))
+                "decode-commit" -> json.encodeToJsonElement(StorageContentCommitCodec.decode(bytes(), key(), text("id")))
+                "object-scope" -> JsonPrimitive(storageContentObjectScope(text("id"), text("objectId")))
+                "history", "history-heads" -> {
+                    val history = StorageContentHistory.replay(text("id"),
+                        json.decodeFromJsonElement<List<StorageContentCommit>>(input["records"]!!))
+                    if (operation == "history-heads") buildJsonObject {
+                        history.heads.toSortedMap().forEach { (id, heads) ->
+                            put(id, JsonArray(heads.map { it.operationId }.sorted().map(::JsonPrimitive)))
+                        }
+                    } else JsonArray(history.liveEntries().sortedBy { it.entryId }.map {
+                        buildJsonObject { put("entryId", it.entryId); put("operationId", it.operationId); put("path", history.path(it)) }
+                    })
+                }
                 "encrypt" -> {
                     FileInputStream(text("source")).use { source ->
                         FileOutputStream(text("destination")).use { destination ->

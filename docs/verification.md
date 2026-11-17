@@ -303,3 +303,11 @@ python3 tools/content_crypto_parity.py --java-home /home/webb/.jdks/corretto-17.
 Windows DESKTOP-2VFG8ON，目录 C:\Users\Win10\IdeaProjects\FolderSpanProjects\FolderSpanHeadlessRust，源码 4c7fd14 加本次 src/private_windows.rs 修复。原生独立探针对十组访问权/保护标志组合验证：仅 WRITE_DAC（含 FILE_READ_ATTRIBUTES）句柄的 SetSecurityInfo 返回错误 5，增加 READ_CONTROL 后成功；实现据此请求 WRITE_DAC | READ_CONTROL | FILE_READ_ATTRIBUTES，保留 no-follow/reparse 检查，并给失败阶段添加上下文。
 
 cargo test --offline --locked --lib config::tests 为 2 项通过；cargo test --offline --locked --lib content_crypto:: 为 5 项通过、1 个测试桥默认忽略。cargo clippy --offline --locked --all-targets -- -D warnings 通过。tools/check_windows_content_acl.ps1 在同一测试可执行文件上验证真实加密/解密替换：明文正确，输出 DACL 受保护、不继承、恰好一条当前用户 FullControl Allow 规则。合成测试目录已清理。日志 .cache/windows-private-permissions-final.log、windows-content-crypto-final.log、windows-crypto-clippy.log。这只确认本次 Windows x64 格式/权限行为，不替代其余平台与完整 Web 验收。
+
+## 2026-11-17 密码位置认证提交与历史
+
+新增 FSPANCMT v1 编解码：最长 64 KiB JSON、固定域派生认证密钥、HMAC-SHA256、版本/总长/UTF-8/字段/位置 UUID 校验；未知格式保留 UnsupportedFormat，其余损坏归类 DamagedLocation。目录绑定复用网络引用校验与默认字段，拒绝嵌套内容引用或带本地祖先路径的绑定。对象密文作用域绑定 vaultId/objectId。
+
+历史回放限 100000 条记录，按父版本构建有向无环图。后端返回顺序、时间戳都不选赢家；同条目的并发头保留并报 Conflict，删除只消费观察到的父版本，合并须明确引用各分支。重复操作、跨条目/缺失父版本、循环、重名、被删除父目录下仍存活的子项全部拒绝。目录重命名保留子项身份与层次；认证历史通过只读访问器暴露，不能绕过回放后直接改表。
+
+同一 tools/content_crypto_parity.py 除前述四格式双向互通外，新增提交互解、有效 HMAC 下的非法字段、顺序互换/并发/合并/删除/目录重命名/层次损坏和边界用例，固定 JVM/Rust 均通过。日志 .cache/shared-content-history-initial.log；独立 5 项历史回归通过，全量默认回归 123 项通过，严格 Clippy 通过。仍未接密码位置网络发现/初始化、逻辑视图、Web、私有暂存身份与恢复流程；3.7 保持未完成。

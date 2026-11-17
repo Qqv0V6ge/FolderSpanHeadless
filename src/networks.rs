@@ -129,7 +129,7 @@ struct PathInput {
     #[serde(default, rename = "isDirectory")]
     is_directory: bool,
 }
-fn validate_reference(value: Option<&Value>) -> Result<()> {
+pub(crate) fn validate_reference(value: Option<&Value>) -> Result<()> {
     let Some(value) = value else { return Ok(()) };
     ensure!(value.is_object(), "invalid storage reference");
     ensure!(
@@ -197,6 +197,13 @@ pub(crate) fn reference_defaults(value: &Value) -> Value {
         }
     }
     result
+}
+pub(crate) fn deserialize_reference<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Value>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    validate_reference(value.as_ref()).map_err(serde::de::Error::custom)?;
+    Ok(value.as_ref().map(reference_defaults))
 }
 pub(crate) fn serialize_reference<S: serde::Serializer>(
     value: &Option<Value>,
@@ -817,6 +824,15 @@ pub async fn handle(
     }
 }
 
+pub(crate) fn validate_write_path(path: &str) -> Result<()> {
+    let normalized = path.replace('\\', "/");
+    let path = normalized.trim_matches('/');
+    ensure!(
+        path.is_empty() || path.split('/').all(safe_segment),
+        "invalid network write path"
+    );
+    Ok(())
+}
 pub(crate) fn safe_segment(name: &str) -> bool {
     let trimmed = name.trim();
     !trimmed.is_empty() && !matches!(trimmed, "." | "..") && !name.contains(['/', '\\', '\0'])
