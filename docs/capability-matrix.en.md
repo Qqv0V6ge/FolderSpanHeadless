@@ -10,7 +10,7 @@ See [routes.json](../compatibility/routes.json) for source locations/hashes, [ve
 | HTTP/HTTPS, WS/WSS, CLI, management v1 | Passed | Same port, default 12043, defaults/version errors, header/body bounds and offline key reset; v4 documentation differences retained |
 | Host/Origin/CORS, explicit tokens, ownership | Passed | Origin/duplicate-header rejection, session-scoped handles and private-path guards |
 | Requests, approvals, cancellation, expiry, disconnect, exit | Passed | Shared concurrent approval/capacity/resource/event/lease/cleanup checks; uncertain writes are never automatically replayed |
-| Local files, metadata, directories, permissions, ranges | Passed | Unicode/trailing spaces, 5 GiB ranges, conflicts, symlink/reparse/private-ancestor guards; directory handles on Unix and atomic no-replace NT rename on Windows |
+| Local files, metadata, directories, permissions, ranges | Passed | Unicode/trailing spaces, 5 GiB ranges, conflicts, symlink/reparse/private-ancestor guards; directory handles on Unix and atomic no-replace NT rename on Windows; dedicated coverage for extension filters, file ownership, and timestamps on directories and read-only files |
 | NONE/Zstd and bounded temporary streams | Passed | Bidirectional JVM/Rust cross-decoding of empty/boundary/multi-chunk data; truncation/trailing-data regression tests |
 | RSA/TLS identity and signatures | Passed | Persistence, ALPN, fingerprints, valid/invalid signatures and platform suites |
 | JVM/Rust instance exclusion | Passed with waiver | Two-way system locks/release on Linux x64, macOS arm64/x64 and Windows x64; Windows arm64 not executed |

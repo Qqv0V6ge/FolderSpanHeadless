@@ -431,3 +431,11 @@ A separate Rust release run against an isolated Nextcloud 34.0.5 instance (SQLit
 In an isolated X11 session on the same host, headed Chrome used the GTK save picker to save a directory with Chinese names from the pinned JVM peer to a ZIP in Wasm. The check verified both member names, the empty file, and exact file content. The pinned Web artifact was unchanged.
 
 The updated portable archive was verified on Linux x64. The previous six-target acceptance results apply to `945e039`. Production cloud accounts and brokers remain untested.
+
+## Local file compatibility fixes (2026-11-18)
+
+On the Linux development host (x86_64), `tools/local_file_conformance.py` passed on pinned Kotlin `860e821f` and the Rust `71b50a1` release binary. It covered extensions and extensionless files, owner and group names, unknown directory sizes, modification times for regular files, read-only files and directories, missing ancestors, directory writability, directory count parameters, and file range parameters. Timestamp updates reject symbolic links. Windows uses file attribute permissions for timestamps and resolves the owner's SID. Recursive directory creation returns success for an existing regular file and preserves its permissions.
+
+The pinned JS Web fixture contained a `.JPG` sample and a text sample. The Image filter counted one entry and displayed only the image sample when selected. The isolated browser and Runtime were stopped afterward.
+
+On Linux x64, `cargo test --offline --locked --all-targets` passed 133 tests with 8 ignored by default. Strict Clippy for both editions, the release build, and the shared Nextcloud batch regression passed. On the M4 Mac, `cargo test --offline --locked --target <target> --test files_mutations` passed two tests each on native arm64 and Rosetta x64. On Windows 10 x64, all three file tests passed with MSVC and test debug info disabled. The updated Linux x64 portable archive requires GLIBC symbols through 2.34. The six-target acceptance table records the earlier `945e039` results.

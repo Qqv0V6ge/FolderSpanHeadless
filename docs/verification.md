@@ -433,3 +433,11 @@ Rust 吞吐样本约 696–1514 MiB/s，不能外推公网或全部协议。体�
 同一主机的隔离 X11 会话使用图形 Chrome 与 GTK 保存选择器，将固定 JVM 对端上的中文目录从 Wasm 页面保存为 ZIP。核对了两个成员的名称、空文件及逐字节内容。固定 Web 资源保持原版本。
 
 本次更新的便携包在 Linux x64 验证。此前六目标的验收仍基于 `945e039`，生产云账号及生产授权代理未实测。
+
+## 本机文件兼容修补（2026-11-18）
+
+在 Linux 主开发机（x86_64）用固定 Kotlin `860e821f` 和 Rust `71b50a1` 的 release 二进制执行 `tools/local_file_conformance.py`。对照通过扩展名及无扩展名、所有者与组名、目录大小未知标记、普通/只读文件及目录的时间戳、缺失父目录、目录可写性、目录计数参数和范围读取参数。时间戳操作拒绝符号链接。Windows 通过文件属性权限设置时间，并从 SID 查询所有者。对已有普通文件调用递归建目录会返回成功并保留文件权限。
+
+固定 JS Web 的隔离测试目录包含一张扩展名为 `.JPG` 的样例和一个文本样例。“图片”显示 1 项，点选后列表只显示图片样例。验证后关闭测试浏览器及 Runtime。
+
+Linux x64 执行 `cargo test --offline --locked --all-targets`，133 通过、8 默认忽略。普通和 Pro 严格 Clippy、release 构建及 Nextcloud 双宿主批量回归通过。macOS M4 在原生 arm64 和 Rosetta x64 分别执行 `cargo test --offline --locked --target <target> --test files_mutations`，各 2 项通过。Windows 10 x64 使用 MSVC、关闭测试调试信息，执行同一专项，3 项通过。此次更新提供 Linux x64 便携包，其 GLIBC 符号要求最高为 2.34。六目标验收表记录此前 `945e039` 的结果。
