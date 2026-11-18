@@ -59,12 +59,14 @@ pub fn own_channel(
     Ok((id, channel))
 }
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Connect {
     host: String,
     port: u16,
     #[serde(default)]
     fingerprint: Option<String>,
+    #[serde(default)]
+    connect_timeout_millis: u64,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -151,6 +153,7 @@ pub async fn handle(
             ensure!(
                 !input.host.trim().is_empty()
                     && input.port != 0
+                    && input.connect_timeout_millis <= 30_000
                     && input
                         .fingerprint
                         .as_ref()
@@ -178,7 +181,11 @@ pub async fn handle(
                 let fingerprint = hex::encode_upper(Sha256::digest(certificate.as_ref()));
                 Ok::<_, anyhow::Error>((stream, fingerprint))
             };
-            let (stream, fingerprint) = timeout(Duration::from_secs(30), connect)
+            let timeout_millis = match input.connect_timeout_millis {
+                0 => 30_000,
+                millis => millis,
+            };
+            let (stream, fingerprint) = timeout(Duration::from_millis(timeout_millis), connect)
                 .await
                 .map_err(|_| PlatformFailure)?
                 .map_err(|_| PlatformFailure)?;

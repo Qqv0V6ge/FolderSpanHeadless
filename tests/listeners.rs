@@ -271,7 +271,7 @@ async fn device_alpn_fingerprint_channels_approval_and_signatures() {
         "POST",
         "/api/web-ui/platform/devices/connect",
         serde_json::to_vec(
-            &json!({"host":"127.0.0.1","port":p,"fingerprint":h.identity.fingerprint}),
+            &json!({"host":"127.0.0.1","port":p,"fingerprint":h.identity.fingerprint,"connectTimeoutMillis":5000}),
         )
         .unwrap(),
         &h.session,
