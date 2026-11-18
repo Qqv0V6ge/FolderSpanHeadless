@@ -112,3 +112,66 @@ fn windows_junction_parents_and_leaf_are_not_renamed_or_followed() {
     );
     std::fs::remove_dir(&alias).unwrap();
 }
+
+#[test]
+fn file_metadata_uses_extensions_and_updates_readonly_files_and_directories() {
+    let root = tempfile::tempdir_in(canonical_path(&std::env::temp_dir()).unwrap()).unwrap();
+    let private = root.path().join("private");
+    std::fs::create_dir(&private).unwrap();
+    let session = Session::new(&private).unwrap();
+    let policy = FilePolicy {
+        private: vec![private],
+    };
+    let file = root.path().join("picture.JPG");
+    let directory = root.path().join("sample");
+    std::fs::write(&file, b"file contents").unwrap();
+    std::fs::create_dir(&directory).unwrap();
+    let permissions = file.metadata().unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&file, readonly).unwrap();
+
+    let millis = 1_600_000_500_000_u64;
+    let expected = std::time::UNIX_EPOCH + std::time::Duration::from_millis(millis);
+    let result = (|| -> anyhow::Result<()> {
+        for path in [&file, &directory] {
+            policy.handle(
+                "POST",
+                "/api/web-ui/platform/files/set-modified-time",
+                &serde_json::to_vec(&json!({"path":path,"millis":millis}))?,
+                &session,
+            )?;
+            anyhow::ensure!(
+                path.metadata()?.modified()? == expected,
+                "timestamp differs for {path:?}"
+            );
+        }
+        anyhow::ensure!(
+            file.metadata()?.permissions().readonly(),
+            "file write permissions changed"
+        );
+        Ok(())
+    })();
+    std::fs::set_permissions(&file, permissions).unwrap();
+    result.unwrap();
+
+    let get = |operation: &str, path: &std::path::Path| {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("path", path.to_str().unwrap())
+            .finish();
+        let reply = policy
+            .handle(
+                "GET",
+                &format!("/api/web-ui/platform/files/{operation}?{query}"),
+                b"",
+                &session,
+            )
+            .unwrap();
+        serde_json::from_slice::<Value>(&reply.body).unwrap()
+    };
+    let file_info = get("details", &file);
+    assert_eq!(file_info["mineType"], ".jpg");
+    assert!(!file_info["user"].as_str().unwrap().is_empty());
+    assert_eq!(get("details", &directory)["size"], -1);
+    assert_eq!(get("canonical", &file), json!(file));
+}

@@ -61,6 +61,9 @@ ring = "=0.17.14"
 tempfile = "3"
 sha1 = "0.10"
 
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", default-features = false, features = ["user"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Wdk_Storage_FileSystem", "Win32_Security_Authorization"] }
 

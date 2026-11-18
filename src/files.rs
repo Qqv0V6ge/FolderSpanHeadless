@@ -7,10 +7,13 @@ use cap_std::{
 };
 use serde_json::{Value, json};
 use std::{
-    io::{Read, Seek, SeekFrom, Write},
+    io::{ErrorKind, Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     sync::Mutex,
 };
+
+#[cfg(windows)]
+mod windows;
 
 pub struct FilePolicy {
     pub private: Vec<PathBuf>,
@@ -206,33 +209,62 @@ impl FilePolicy {
         ensure!(file.metadata()?.is_file(), "not an ordinary file");
         Ok(file)
     }
-    fn info(&self, path: &Path, session: &Session, count: bool) -> Result<Value> {
+    fn info(&self, path: &Path, session: &Session, details: bool) -> Result<Value> {
         let (parent, name, path) = self.parent(path, session)?;
-        let m = parent.symlink_metadata(&name)?;
+        let meta = parent.symlink_metadata(&name)?;
         ensure!(
-            !m.is_symlink() && (m.is_dir() || m.is_file()),
+            !meta.is_symlink() && (meta.is_dir() || meta.is_file()),
             "not an ordinary file"
         );
-        Ok(self.entry(&path, &m, count, session))
+        let mut value = self.entry(&path, &meta, !details, session);
+        if details {
+            #[cfg(unix)]
+            {
+                use cap_std::fs::MetadataExt;
+                use nix::unistd::{Gid, Group, Uid, User};
+                let uid = meta.uid();
+                let gid = meta.gid();
+                value["permissions"] = json!(meta.mode() & 0o777);
+                value["user"] = json!(
+                    User::from_uid(Uid::from_raw(uid))
+                        .ok()
+                        .flatten()
+                        .map_or_else(|| uid.to_string(), |user| user.name)
+                );
+                value["userGroup"] = json!(
+                    Group::from_gid(Gid::from_raw(gid))
+                        .ok()
+                        .flatten()
+                        .map_or_else(|| gid.to_string(), |group| group.name)
+                );
+            }
+            #[cfg(windows)]
+            {
+                value["permissions"] = json!(0);
+                value["user"] = json!(windows::owner(&parent, &name).unwrap_or_default());
+                value["userGroup"] = json!("");
+            }
+        }
+        Ok(value)
     }
     fn entry(&self, path: &Path, m: &Metadata, count: bool, session: &Session) -> Value {
         let protected = self.check(path, session).is_err();
-        let size = if m.is_dir() && count && !protected {
-            self.directory(path, session)
-                .and_then(|d| {
+        let size = match (m.is_dir(), count, protected) {
+            (true, true, false) => self
+                .directory(path, session)
+                .and_then(|dir| {
                     let mut count = 0;
-                    for entry in d.entries()? {
+                    for entry in dir.entries()? {
                         ensure!(!session.cancel.is_cancelled(), "session closed");
                         entry?;
                         count += 1;
                     }
                     Ok(count)
                 })
-                .unwrap_or(0)
-        } else if m.is_dir() {
-            0
-        } else {
-            m.len()
+                .unwrap_or(0),
+            (true, true, true) => 0,
+            (true, false, _) => -1,
+            (false, _, _) => m.len() as i64,
         };
         let millis = |v: std::io::Result<cap_std::time::SystemTime>| {
             v.ok()
@@ -244,8 +276,16 @@ impl FilePolicy {
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy();
+        let extension = if m.is_file() {
+            name.rsplit_once('.')
+                .filter(|(_, suffix)| !suffix.is_empty())
+                .map(|(_, suffix)| format!(".{}", suffix.to_lowercase()))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         json!({"name":name,"description":"","isDirectory":m.is_dir(),"isHidden":name.starts_with('.'),"path":path,
-            "mineType":if m.is_dir(){String::new()}else{mime_guess::from_path(path).first_or_octet_stream().to_string()},
+            "mineType":extension,
             "size":size,"createdDate":millis(m.created()),"updatedDate":millis(m.modified()),
             "protocol":"Local","protocolId":"","isIgnored":false,"isSymbolicLink":m.is_symlink(),"isSymbolicLinkKnown":true,
             "sensitivity":if protected{"critical"}else{"none"},"sensitivityCategory":if protected{"application_private_data"}else{""},"storageReference":null})
@@ -265,27 +305,8 @@ impl FilePolicy {
         let input = || -> Result<Value> { Ok(serde_json::from_slice(body)?) };
         let p = || query("path").map(Path::new);
         match (method, operation) {
-            ("GET", "/files/info") => Ok(Reply::json(self.info(p()?, session, true)?)),
-            ("GET", "/files/details") => {
-                let mut value = self.info(p()?, session, false)?;
-                let (dir, name, _) = self.parent(p()?, session)?;
-                let meta = dir.symlink_metadata(name)?;
-                #[cfg(unix)]
-                {
-                    use cap_std::fs::MetadataExt;
-                    value["permissions"] = json!(meta.mode() & 0o777);
-                    value["user"] = json!(meta.uid().to_string());
-                    value["userGroup"] = json!(meta.gid().to_string());
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = meta;
-                    value["permissions"] = json!(0);
-                    value["user"] = json!("");
-                    value["userGroup"] = json!("");
-                }
-                Ok(Reply::json(value))
-            }
+            ("GET", "/files/info") => Ok(Reply::json(self.info(p()?, session, false)?)),
+            ("GET", "/files/details") => Ok(Reply::json(self.info(p()?, session, true)?)),
             ("GET", "/files/roots") => Ok(Reply::json(roots())),
             ("GET", "/files/space") => {
                 self.check(p()?, session)?;
@@ -321,7 +342,13 @@ impl FilePolicy {
                 Ok(Reply::json(value))
             }
             ("GET", "/files/directory-writable") => {
-                let dir = self.directory(p()?, session)?;
+                let (parent, name, _) = self.parent(p()?, session)?;
+                let meta = parent.symlink_metadata(&name)?;
+                if meta.is_file() {
+                    return Ok(Reply::json(false));
+                }
+                ensure!(meta.is_dir() && !meta.is_symlink(), denied());
+                let dir = parent.open_dir_nofollow(name)?;
                 let name = format!(".folderspan-write-probe-{}", crate::config::random_id(8));
                 let mut opt = OpenOptions::new();
                 opt.write(true).create_new(true).follow(FollowSymlinks::No);
@@ -338,10 +365,22 @@ impl FilePolicy {
             ("GET", "/files/canonical") => {
                 let path = p()?;
                 self.check(path, session)?;
+                let path = std::path::absolute(path)?;
                 let resolved = if path.exists() {
-                    std::fs::canonicalize(path)?
+                    crate::config::canonical_path(&path)?
                 } else if q.get("allowMissing").is_some_and(|x| x == "true") {
-                    let parent = path.parent().context("no parent")?.canonicalize()?;
+                    let parent = path.parent().context("no parent")?;
+                    let parent = match crate::config::canonical_path(parent) {
+                        Ok(parent) => parent,
+                        Err(e)
+                            if e.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                                matches!(io.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                            }) =>
+                        {
+                            return Ok(Reply::json(Value::Null));
+                        }
+                        Err(e) => return Err(e),
+                    };
                     parent.join(path.file_name().context("no leaf")?)
                 } else {
                     return Ok(Reply::json(Value::Null));
@@ -378,12 +417,15 @@ impl FilePolicy {
                 let v = input()?;
                 let path = Path::new(string(&v, "path")?);
                 let d = self.directory(path, session)?;
+                let count = match q.get("includeDirectoryEntryCount").map(String::as_str) {
+                    None | Some("true") => true,
+                    Some("false") => false,
+                    Some(_) => anyhow::bail!("invalid directory entry count option"),
+                };
                 let id = session.own(Mutex::new(Directory {
                     entries: d.entries()?,
                     path: std::path::absolute(path)?,
-                    count: q
-                        .get("includeDirectoryEntryCount")
-                        .is_none_or(|v| v == "true"),
+                    count,
                 }))?;
                 Ok(Reply::json(json!({"id":id})))
             }
@@ -430,22 +472,18 @@ impl FilePolicy {
                 let v = input()?;
                 let path = Path::new(string(&v, "path")?);
                 if operation == "/files/mkdirs" {
-                    self.check(path, session)?;
-                    let abs = std::path::absolute(path)?;
-                    let root = abs.ancestors().last().context("no root")?;
-                    let mut dir = Dir::open_ambient_dir(root, ambient_authority())?;
-                    for c in abs.strip_prefix(root)?.components() {
-                        let Component::Normal(n) = c else {
-                            return Err(denied());
-                        };
-                        match dir.open_dir_nofollow(n) {
-                            Ok(next) => dir = next,
-                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                                dir.create_dir(n)?;
-                                dir = dir.open_dir_nofollow(n)?;
-                            }
-                            Err(e) => return Err(e.into()),
+                    let existing = self
+                        .parent(path, session)
+                        .and_then(|(dir, name, _)| Ok(dir.symlink_metadata(name)?));
+                    match existing {
+                        Ok(meta) => ensure!(meta.is_dir() || meta.is_file(), denied()),
+                        Err(e)
+                            if e.downcast_ref::<std::io::Error>()
+                                .is_some_and(|io| io.kind() == ErrorKind::NotFound) =>
+                        {
+                            self.make_directory(path, session)?;
                         }
+                        Err(e) => return Err(e),
                     }
                 } else {
                     let (dir, name, _) = self.parent(path, session)?;
@@ -470,18 +508,19 @@ impl FilePolicy {
                 let size = f.metadata()?.len();
                 let offset = q
                     .get("offset")
-                    .map(|s| s.parse::<u64>())
-                    .transpose()?
+                    .and_then(|s| s.parse::<i64>().ok())
                     .unwrap_or(0);
                 let length = q
                     .get("length")
-                    .map(|s| s.parse::<usize>())
-                    .transpose()?
-                    .unwrap_or(BODY_LIMIT);
+                    .and_then(|s| s.parse::<i32>().ok())
+                    .unwrap_or(BODY_LIMIT as i32);
                 ensure!(
-                    offset <= size && (1..=BODY_LIMIT).contains(&length),
+                    offset >= 0 && (1..=BODY_LIMIT as i32).contains(&length),
                     "invalid file range"
                 );
+                let offset = offset as u64;
+                let length = length as usize;
+                ensure!(offset <= size, "invalid file range");
                 let mut b = vec![0; length.min((size - offset) as usize)];
                 f.seek(SeekFrom::Start(offset))?;
                 f.read_exact(&mut b)?;
@@ -513,17 +552,27 @@ impl FilePolicy {
             ("POST", "/files/set-modified-time") => {
                 let v = input()?;
                 let path = Path::new(string(&v, "path")?);
-                let millis = v["millis"].as_i64().context("missing modification time")?;
-                let f = self.open(path, session, true, false, false)?;
-                let t = if millis >= 0 {
-                    std::time::UNIX_EPOCH
-                        .checked_add(std::time::Duration::from_millis(millis as u64))
-                } else {
-                    std::time::UNIX_EPOCH
-                        .checked_sub(std::time::Duration::from_millis(millis.unsigned_abs()))
-                }
-                .context("invalid modification time")?;
-                f.into_std().set_modified(t)?;
+                let millis = v["millis"]
+                    .as_u64()
+                    .filter(|&ms| ms > 0 && ms <= i64::MAX as u64)
+                    .context("invalid modification time")?;
+                let time = std::time::UNIX_EPOCH
+                    .checked_add(std::time::Duration::from_millis(millis))
+                    .context("invalid modification time")?;
+                let (parent, name, _) = self.parent(path, session)?;
+                let meta = parent.symlink_metadata(&name)?;
+                ensure!(meta.is_file() || meta.is_dir(), denied());
+                #[cfg(unix)]
+                // Update attributes without opening the file for data writes or following a replacement link.
+                parent.set_symlink_times(
+                    &name,
+                    None,
+                    Some(cap_fs_ext::SystemTimeSpec::Absolute(
+                        cap_std::time::SystemTime::from_std(time),
+                    )),
+                )?;
+                #[cfg(windows)]
+                windows::set_modified(&parent, &name, time)?;
                 Ok(Reply::json(true))
             }
             ("POST", "/files/move") | ("POST", "/files/rename") => {
