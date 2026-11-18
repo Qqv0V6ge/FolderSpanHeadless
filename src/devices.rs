@@ -240,6 +240,9 @@ pub async fn handle(
             Ok(Reply::json(true))
         }
         ("POST", "sign") => Ok(Reply::json(identity.sign(&body))),
+        ("POST", "certificate-key") => {
+            Ok(Reply::json(Identity::public_key_from_certificate(&body)))
+        }
         ("POST", "verify") => {
             let input: Verify = serde_json::from_slice(&body)?;
             let bytes = input

@@ -134,6 +134,10 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .unwrap();
     let token = login["sessionToken"].as_str().unwrap();
     assert_eq!(login["host"]["fingerprint"].as_str().unwrap().len(), 64);
+    assert_eq!(login["host"]["directInviteVersion"], 1);
+    let certificate = login["host"]["deviceCertificatePem"].as_str().unwrap();
+    assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----"));
+    assert!(login["host"]["privateKey"].is_null());
     let unauth = client
         .get(format!(
             "{base}/api/web-ui/platform/files/content?path=/etc/passwd"
@@ -367,6 +371,19 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .await
         .unwrap();
     assert_eq!(invalid.status(), 426);
+    let public_key = command(
+        &mut ws,
+        10000,
+        "POST",
+        "/api/web-ui/platform/devices/certificate-key",
+        certificate.as_bytes().to_vec(),
+    )
+    .await;
+    assert_eq!(public_key.header.status, 200);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&public_key.body).unwrap(),
+        login["host"]["publicKey"],
+    );
     ws.close(None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     let get = client

@@ -28,6 +28,7 @@ pub struct Identity {
     pub server: Arc<ServerConfig>,
     pub fingerprint: String,
     pub public_key: String,
+    pub certificate_pem: String,
     pub device_id: String,
     key: RsaPrivateKey,
 }
@@ -76,7 +77,11 @@ impl Identity {
         };
         let key_der = Zeroizing::new(STANDARD.decode(&stored.private_key)?);
         let key = RsaPrivateKey::from_pkcs8_der(&key_der)?;
-        let cert = STANDARD.decode(stored.certificate)?;
+        let cert = STANDARD.decode(&stored.certificate)?;
+        let certificate_pem = format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+            stored.certificate,
+        );
         let public_key = RsaPublicKey::from(&key).to_public_key_pem(rsa::pkcs8::LineEnding::LF)?;
         let fingerprint = hex::encode_upper(Sha256::digest(&cert));
         let mut config = ServerConfig::builder()
@@ -90,6 +95,7 @@ impl Identity {
             server: Arc::new(config),
             fingerprint,
             public_key,
+            certificate_pem,
             device_id: stored.device_id,
             key,
         })
@@ -100,6 +106,20 @@ impl Identity {
                 .sign(payload)
                 .to_bytes(),
         )
+    }
+    pub(crate) fn public_key_from_certificate(pem: &[u8]) -> Option<String> {
+        if pem.len() > 8192 {
+            return None;
+        }
+        let (rest, pem) = x509_parser::pem::parse_x509_pem(pem).ok()?;
+        if pem.label != "CERTIFICATE" || !rest.iter().all(u8::is_ascii_whitespace) {
+            return None;
+        }
+        let certificate = pem.parse_x509().ok()?;
+        RsaPublicKey::from_public_key_der(certificate.public_key().raw)
+            .ok()?
+            .to_public_key_pem(rsa::pkcs8::LineEnding::LF)
+            .ok()
     }
     pub fn verify(key: &str, payload: &[u8], signature: &str) -> bool {
         let result = (|| -> Result<()> {
@@ -123,6 +143,12 @@ mod tests {
         let b = Identity::load(d.path()).unwrap();
         assert_eq!(a.device_id, b.device_id);
         assert_eq!(a.fingerprint, b.fingerprint);
+        assert_eq!(a.certificate_pem, b.certificate_pem);
+        assert_eq!(
+            Identity::public_key_from_certificate(a.certificate_pem.as_bytes()),
+            Some(a.public_key.clone()),
+        );
+        assert!(Identity::public_key_from_certificate(a.public_key.as_bytes()).is_none());
         let signature = a.sign(b"hello");
         assert!(Identity::verify(&b.public_key, b"hello", &signature));
         assert!(!Identity::verify(&b.public_key, b"changed", &signature));

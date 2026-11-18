@@ -241,6 +241,7 @@ impl App {
         json!({"separator":std::path::MAIN_SEPARATOR_STR,"home":dirs::home_dir().unwrap_or_default(),
             "cache":s.cache,"app":std::env::current_dir().unwrap_or_default(),"roots":roots(),
             "interfaces":interfaces(),"fingerprint":self.identity.fingerprint,"publicKey":self.identity.public_key,"compressionCodecs":[0,1],
+            "deviceCertificatePem":self.identity.certificate_pem,"directInviteVersion":1,
             "caseInsensitive":cfg!(any(windows,target_os="macos")),
             "sensitivePaths":self.files.private.iter().map(|p|json!({"path":p,"sensitivity":"critical","category":"application_private_data","descendants":true})).collect::<Vec<_>>(),
             "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|"FolderSpanHeadlessRust".into())})
