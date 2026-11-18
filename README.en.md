@@ -8,7 +8,9 @@ Implemented: management v1, same-port HTTP/HTTPS and WS/WSS, local files/permiss
 
 Extract the matching portable package and run `./folderspan-headless-rust`, or `folderspan-headless-rust.exe` on Windows. Packages contain matching JS Web and need no Java, Cargo or Python at runtime.
 
-| Target | Final default tests | Execution |
+The updated Nextcloud encrypted-history batches were verified on Linux x64. The table records the six-target acceptance results for `945e039`.
+
+| Target | Default tests | Execution |
 | --- | --- | --- |
 | Linux x64 | 132 passed, 8 ignored | Native Fedora |
 | Linux arm64 | 132 passed, 8 ignored | bookworm/ARM64 with QEMU |

@@ -1,4 +1,5 @@
 mod advanced;
+mod metadata;
 use crate::{
     http_directory::client,
     networks::{DownloadPart, Entry, safe_segment},
@@ -8,6 +9,7 @@ use crate::{
     webdav::WebDav,
 };
 use anyhow::{Result, ensure};
+pub(crate) use metadata::BATCH_SIZE as METADATA_BATCH_SIZE;
 use reqwest::{Client, Method, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};

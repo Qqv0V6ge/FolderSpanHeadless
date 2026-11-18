@@ -3,6 +3,7 @@ use crate::{
     content_crypto::{self, ContentError, ErrorCode},
     content_history::{self, Commit, History, Kind, MAX_RECORDS},
     networks::{DownloadPart, Entry},
+    nextcloud::METADATA_BATCH_SIZE,
     reply::{PlatformFailure, ResourceUnavailable},
     storage_accounts::Storage,
 };
@@ -202,6 +203,41 @@ impl<'a> Vault<'a> {
         );
         Ok(bytes)
     }
+    async fn metadata_batch(
+        &self,
+        scan: &Scan,
+        entries: &[&Entry],
+    ) -> Result<BTreeMap<String, Vec<u8>>> {
+        let Client::Nextcloud(client) = self.client else {
+            return Ok(BTreeMap::new());
+        };
+        let directory = scan
+            .directory
+            .as_ref()
+            .context("password directory missing")?;
+        let batch = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err(unavailable("content context closed")),
+            result = client.download_content_metadata(&directory.path, directory.reference.as_ref(), entries, METADATA_LIMIT) => result?,
+        };
+        Ok(batch.unwrap_or_default())
+    }
+    async fn metadata_bytes(
+        &self,
+        scan: &Scan,
+        entry: &Entry,
+        limit: usize,
+        batch: &mut BTreeMap<String, Vec<u8>>,
+    ) -> Result<Vec<u8>> {
+        if let Some(bytes) = batch.remove(&entry.name) {
+            ensure!(
+                bytes.len() <= limit,
+                "password metadata exceeds its bounded format"
+            );
+            return Ok(bytes);
+        }
+        self.bytes(scan, entry, limit).await
+    }
     async fn create_directory(&self) -> Result<Path> {
         let path = super::child_path(self.root, NAMESPACE)?;
         let created = self
@@ -396,7 +432,8 @@ impl<'a> Vault<'a> {
             published.candidates().len() == 1,
             unavailable("password location publication is not visible")
         );
-        self.verify_root(&published, &descriptor, id, key).await?;
+        self.verify_root(&published, &descriptor, id, key, &mut BTreeMap::new())
+            .await?;
         self.store.content_transaction(|s| {
             s.remove(&self.pending_name);
             Ok(())
@@ -429,7 +466,7 @@ impl<'a> Vault<'a> {
             unavailable("password location identity changed")
         );
         let unlocked = unlock_envelope(&descriptor, password).await?;
-        self.verify_root(scan, &descriptor, &id, &unlocked.1)
+        self.verify_root(scan, &descriptor, &id, &unlocked.1, &mut BTreeMap::new())
             .await?;
         let verified = self.scan().await?;
         verified.unique(Some(&id))?;
@@ -445,6 +482,7 @@ impl<'a> Vault<'a> {
         descriptor: &[u8],
         id: &str,
         key: &[u8; 32],
+        batch: &mut BTreeMap<String, Vec<u8>>,
     ) -> Result<Vec<u8>> {
         let roots = scan.roots();
         let root = roots
@@ -453,7 +491,9 @@ impl<'a> Vault<'a> {
             .ok_or_else(|| {
                 unavailable("password root is missing; do not initialize a replacement")
             })?;
-        let bytes = self.bytes(scan, root, METADATA_LIMIT).await?;
+        let bytes = self
+            .metadata_bytes(scan, root, METADATA_LIMIT, batch)
+            .await?;
         let record = content_history::decode(&bytes, key, id)?;
         ensure!(
             record.kind == Kind::Root
@@ -464,23 +504,29 @@ impl<'a> Vault<'a> {
         Ok(bytes)
     }
     pub async fn authenticate_location(&self, id: &str, key: &[u8; 32]) -> Result<()> {
-        self.authenticated_root(&self.scan().await?, id, key)
+        self.authenticated_root(&self.scan().await?, id, key, &mut BTreeMap::new())
             .await?;
         Ok(())
     }
-    async fn authenticated_root(&self, scan: &Scan, id: &str, key: &[u8; 32]) -> Result<Vec<u8>> {
+    async fn authenticated_root(
+        &self,
+        scan: &Scan,
+        id: &str,
+        key: &[u8; 32],
+        batch: &mut BTreeMap<String, Vec<u8>>,
+    ) -> Result<Vec<u8>> {
         scan.unique(Some(id))?;
         let candidates = scan.candidates();
         ensure!(
             candidates.len() == 1,
             unavailable("known password descriptor missing")
         );
-        let descriptor = self.bytes(scan, candidates[0], 124).await?;
+        let descriptor = self.metadata_bytes(scan, candidates[0], 124, batch).await?;
         ensure!(
             content_crypto::password_location_id(&descriptor)? == id,
             unavailable("password identity changed")
         );
-        self.verify_root(scan, &descriptor, id, key).await
+        self.verify_root(scan, &descriptor, id, key, batch).await
     }
     fn observed(&self, name: &str, digests: &BTreeMap<String, String>) -> Result<()> {
         if let Some(bytes) = self.store.content_setting(name) {
@@ -495,27 +541,49 @@ impl<'a> Vault<'a> {
         verify_contents: bool,
     ) -> Result<History> {
         let current = self.scan().await?;
-        let root = self.authenticated_root(&current, id, key).await?;
-        let entries: Vec<_> = current
-            .entries
-            .iter()
-            .filter(|e| e.name.ends_with(".commit"))
-            .collect();
+        current.unique(Some(id))?;
+        let mut entries = current.candidates();
         ensure!(
-            entries.len() < MAX_RECORDS,
+            entries.len() == 1,
+            unavailable("known password descriptor missing")
+        );
+        entries.extend(current.roots());
+        let root_entries = entries.len();
+        entries.extend(
+            current
+                .entries
+                .iter()
+                .filter(|e| e.name.ends_with(".commit")),
+        );
+        ensure!(
+            entries.len() - root_entries < MAX_RECORDS,
             unavailable("content history exceeds replay limit")
         );
+        let mut batches = entries.chunks(METADATA_BATCH_SIZE);
+        let first = batches.next().context("password metadata missing")?;
+        let mut batch = self.metadata_batch(&current, first).await?;
+        let root = self
+            .authenticated_root(&current, id, key, &mut batch)
+            .await?;
         let mut records = vec![content_history::decode(&root, key, id)?];
         let mut digests = BTreeMap::from([(id.to_owned(), digest(&root))]);
-        for entry in entries {
-            let bytes = self.bytes(&current, entry, METADATA_LIMIT).await?;
-            let record = content_history::decode(&bytes, key, id)?;
-            ensure!(
-                entry.name == record.operation_id.clone() + ".commit" && record.kind != Kind::Root,
-                unavailable("content commit name or root identity changed")
-            );
-            digests.insert(record.operation_id.clone(), digest(&bytes));
-            records.push(record);
+        for (index, entries) in std::iter::once(first).chain(batches).enumerate() {
+            if index != 0 {
+                batch = self.metadata_batch(&current, entries).await?;
+            }
+            for entry in entries.iter().filter(|e| e.name.ends_with(".commit")) {
+                let bytes = self
+                    .metadata_bytes(&current, entry, METADATA_LIMIT, &mut batch)
+                    .await?;
+                let record = content_history::decode(&bytes, key, id)?;
+                ensure!(
+                    entry.name == record.operation_id.clone() + ".commit"
+                        && record.kind != Kind::Root,
+                    unavailable("content commit name or root identity changed")
+                );
+                digests.insert(record.operation_id.clone(), digest(&bytes));
+                records.push(record);
+            }
         }
         let checkpoint =
             "auth.storage.password-location.checkpoint.".to_owned() + &digest(id.as_bytes());

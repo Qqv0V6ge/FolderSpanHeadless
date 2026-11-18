@@ -419,3 +419,15 @@ Final performance was rerun with the 945e039 binary after task builds, browsers 
 RSS is observational rather than an exact kernel peak; Rust throughput ranged roughly 696–1514 MiB/s. Do not extrapolate to public networks/all protocols. Size comparison used the stage documentation package; final delivery sizes are in its separate manifest. Comparison processes exited normally. Owned browser sessions, synthetic accounts/files, credentials and listeners were cleaned. No public remote, push or release tag was created.
 
 All six final portable packages were individually verified: every internal SHA256SUMS entry, external digest, native-binary provenance, pinned JS inventory, Cargo.lock and target license bundle matched. License package counts: Linux x64/arm64 373/371, macOS arm64/x64 370/372, Windows x64/arm64 384/383. Packages contain no Java runtime, Pro sources, credentials, dependency caches or prior state. Delivery also includes matching external Wasm, build-manifest.json, archive-verification.json and SHA256SUMS. The task list is complete at 23/23 including the explicit waiver; no public release was performed.
+
+## Nextcloud encrypted history batches (2026-11-18)
+
+The pinned Kotlin Runtime (`860e821f`) and Rust used the same synthetic Nextcloud DAV peer on the Linux development host. Each encrypted-history request can fetch up to 32 descriptors, root records, or commit records. The client reads files individually when the server explicitly lacks batch support or returns a non-TAR media type. Permission failures and invalid archives stop the operation. The client checks names, sizes, USTAR checksums, and regular-file types before authenticating every encrypted record.
+
+`tools/nextcloud_metadata_conformance.py` verified that 33 metadata files use two batch requests and no individual GETs. Both hosts passed fallback and rejected permission failures, missing or duplicate members, out-of-scope paths, links, truncation, invalid header checksums, oversized archives, and altered ciphertext. A subsequent valid read produced the original listing, and the peer data remained intact. The existing `tools/content_location_parity.py` passed all four JVM/Rust combinations for encrypted interoperability, restart unlock, and rollback detection.
+
+A separate Rust release run against an isolated Nextcloud 34.0.5 instance (SQLite, loopback only) passed browser authorization, encrypted directory writes, unlock after Runtime restart, and account revocation. The Nextcloud HTTP access log confirmed two successful DAV TAR requests and no per-file GETs for the final read of 33 metadata files.
+
+In an isolated X11 session on the same host, headed Chrome used the GTK save picker to save a directory with Chinese names from the pinned JVM peer to a ZIP in Wasm. The check verified both member names, the empty file, and exact file content. The pinned Web artifact was unchanged.
+
+The updated portable archive was verified on Linux x64. The previous six-target acceptance results apply to `945e039`. Production cloud accounts and brokers remain untested.

@@ -8,7 +8,9 @@
 
 解压对应便携包，运行 `./folderspan-headless-rust`；Windows 运行 `folderspan-headless-rust.exe`。包内默认携带配套 JS Web，运行时无需 Java、Cargo 或 Python。
 
-| 目标 | 最终默认测试 | 执行方式 |
+本次 Nextcloud 加密历史元数据批量读取更新已在 Linux x64 验证。以下为此前 `945e039` 的六目标验收结果。
+
+| 目标 | 默认测试 | 执行方式 |
 | --- | --- | --- |
 | Linux x64 | 132 通过，8 默认忽略 | Fedora 原生 |
 | Linux arm64 | 132 通过，8 默认忽略 | bookworm/ARM64 + QEMU |
