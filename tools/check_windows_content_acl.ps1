@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$exe = (Get-ChildItem 'target\debug\deps\folderspan_headless_rust-*.exe' |
+$exe = (Get-ChildItem 'target\debug\deps\folderspan_headless-*.exe' |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 if (-not $exe) { throw 'Build the content crypto tests first' }
 $root = Join-Path $env:TEMP ('folderspan-crypto-acl-' + [Guid]::NewGuid().ToString('N'))

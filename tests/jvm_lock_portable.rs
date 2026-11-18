@@ -9,11 +9,10 @@ use tokio::{
 #[ignore = "internal child probe for the cross-platform JVM lock test"]
 fn lock_probe() {
     let path = std::env::var_os("FOLDERSPAN_TEST_LOCK_PATH").expect("child lock path");
-    let _lock =
-        match folderspan_headless_rust::instance_lock::InstanceLock::acquire(Path::new(&path)) {
-            Ok(lock) => lock,
-            Err(_) => std::process::exit(3),
-        };
+    let _lock = match folderspan_headless::instance_lock::InstanceLock::acquire(Path::new(&path)) {
+        Ok(lock) => lock,
+        Err(_) => std::process::exit(3),
+    };
     println!("LOCKED");
     if std::env::var("FOLDERSPAN_TEST_LOCK_MODE").as_deref() == Ok("hold") {
         use std::io::{Read, Write};
@@ -27,7 +26,7 @@ fn lock_probe() {
 async fn jvm_and_rust_system_locks_are_mutually_exclusive() {
     let java = std::env::var_os("FOLDERSPAN_JAVA").expect("set FOLDERSPAN_JAVA");
     let root = tempfile::tempdir_in(
-        folderspan_headless_rust::config::canonical_path(&std::env::temp_dir()).unwrap(),
+        folderspan_headless::config::canonical_path(&std::env::temp_dir()).unwrap(),
     )
     .unwrap();
     let lock = root.path().join("实例 lock 文件");

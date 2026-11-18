@@ -1,4 +1,4 @@
-use folderspan_headless_rust::{
+use folderspan_headless::{
     config::{Config, Credentials},
     server::{App, serve},
     wire::{Header, Packet},
@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 #[tokio::test]
 async fn http_https_websocket_files_and_logout_share_one_port() {
     let root = tempfile::tempdir_in(
-        folderspan_headless_rust::config::canonical_path(&std::env::temp_dir()).unwrap(),
+        folderspan_headless::config::canonical_path(&std::env::temp_dir()).unwrap(),
     )
     .unwrap();
     let data = root.path().join("web").join("private-data");

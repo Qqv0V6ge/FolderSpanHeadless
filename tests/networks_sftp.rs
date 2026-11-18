@@ -1,7 +1,7 @@
 #[path = "support/sftp_peer.rs"]
 mod peer;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use folderspan_headless_rust::{networks, reply::Reply, session::Session};
+use folderspan_headless::{networks, reply::Reply, session::Session};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha1::Sha1;

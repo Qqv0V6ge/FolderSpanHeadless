@@ -10,7 +10,7 @@ use tokio::{
 async fn jvm_filechannel_and_rust_lock_exclude_each_other() {
     let java = std::env::var("FOLDERSPAN_JAVA").expect("set FOLDERSPAN_JAVA");
     let root = tempfile::tempdir_in(
-        folderspan_headless_rust::config::canonical_path(&std::env::temp_dir()).unwrap(),
+        folderspan_headless::config::canonical_path(&std::env::temp_dir()).unwrap(),
     )
     .unwrap();
     let xdg = root.path().join("xdg");
@@ -37,7 +37,7 @@ async fn jvm_filechannel_and_rust_lock_exclude_each_other() {
             .as_deref(),
         Some("LOCKED")
     );
-    let blocked = Command::new(env!("CARGO_BIN_EXE_folderspan-headless-rust"))
+    let blocked = Command::new(env!("CARGO_BIN_EXE_folderspan-headless"))
         .arg("--data-dir")
         .arg(&own)
         .arg("--reset-web-ui-key")
@@ -49,7 +49,7 @@ async fn jvm_filechannel_and_rust_lock_exclude_each_other() {
     assert!(!own.join("web-ui-key.sha256").exists());
     holder.stdin.take().unwrap().write_all(b"x").await.unwrap();
     assert!(holder.wait().await.unwrap().success());
-    let mut native = Command::new(env!("CARGO_BIN_EXE_folderspan-headless-rust"))
+    let mut native = Command::new(env!("CARGO_BIN_EXE_folderspan-headless"))
         .arg("--data-dir")
         .arg(&own)
         .arg("--port")
@@ -62,7 +62,7 @@ async fn jvm_filechannel_and_rust_lock_exclude_each_other() {
     let mut output = BufReader::new(native.stdout.take().unwrap()).lines();
     timeout(Duration::from_secs(25), async {
         while let Some(line) = output.next_line().await.unwrap() {
-            if line.starts_with("FolderSpanHeadlessRust v1:") {
+            if line.starts_with("FolderSpanHeadless v1:") {
                 return;
             }
         }

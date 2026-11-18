@@ -244,7 +244,7 @@ impl App {
             "deviceCertificatePem":self.identity.certificate_pem,"directInviteVersion":1,
             "caseInsensitive":cfg!(any(windows,target_os="macos")),
             "sensitivePaths":self.files.private.iter().map(|p|json!({"path":p,"sensitivity":"critical","category":"application_private_data","descendants":true})).collect::<Vec<_>>(),
-            "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|"FolderSpanHeadlessRust".into())})
+            "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|crate::config::DISPLAY_NAME.to_owned())})
     }
 }
 pub fn jvm_data_dir() -> Result<PathBuf> {

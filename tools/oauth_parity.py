@@ -31,7 +31,7 @@ def main():
             subprocess.run(["cargo", "build", "--locked", "--release", "--features", "pro"], cwd=ROOT,
                            env={**build_env, "FOLDERSPAN_STORAGE_BROKER_URL": broker}, check=True)
             binary = ROOT / ".cache/oauth-pro-host"
-            shutil.copy2(ROOT / "target/release/folderspan-headless-rust", binary)
+            shutil.copy2(ROOT / "target/release/folderspan-headless", binary)
             with tempfile.TemporaryDirectory(prefix="oauth-jvm-", dir=ROOT / ".cache") as temp:
                 root = Path(temp)
                 (root / "home").mkdir()

@@ -1,4 +1,4 @@
-# FolderSpanHeadlessRust
+# FolderSpanHeadless
 
 [English](README.en.md)
 
@@ -6,7 +6,7 @@
 
 覆盖管理协议 v1、同端口 HTTP/HTTPS 与 WS/WSS、本机文件与权限、NONE/Zstd、设备发现/TLS/直接文件/FSAR 归档/中继、分享/MCP、出站 HTTP，以及 FTP/FTPS、SFTP v3–v6、SMB 2/3、WebDAV、S3、NFS v3/v4.0、HTTP 目录。Nextcloud、Seafile、Google Drive、Dropbox 的既有授权、续传、历史、原生分享和内容加密契约均有受控对照；官方授权保留 Pro 分发边界。
 
-解压对应便携包，运行 `./folderspan-headless-rust`；Windows 运行 `folderspan-headless-rust.exe`。包内默认携带配套 JS Web，运行时无需 Java、Cargo 或 Python。
+解压对应便携包，运行 `./folderspan-headless`；Windows 运行 `folderspan-headless.exe`。包内默认携带配套 JS Web，运行时无需 Java、Cargo 或 Python。
 
 Nextcloud 加密历史批量读取和本机文件兼容修补已在 Linux x64 验证。本机文件专项也在 macOS arm64/x64 和 Windows x64 运行。以下为此前 `945e039` 的六目标验收结果。
 
@@ -21,14 +21,14 @@ Nextcloud 加密历史批量读取和本机文件兼容修补已在 Linux x64 �
 
 专项测试的实际执行另见记录；不能把默认忽略视为通过。Linux 二进制所需最高 GLIBC 符号为 2.34；Windows 两目标静态链接 CRT。六目标包含相应依赖许可和内外 SHA-256 校验。
 
-支持 `--data-dir`、`--web-root`、`--port`（默认 12043）和 `--reset-web-ui-key`。初次启动和轮换时仅显示一次管理密钥，磁盘保存其哈希；TLS 使用独立持久化自签名证书。默认状态位于系统本地数据目录下的 FolderSpanHeadlessRust，不读取或迁移 JVM 设置，同时保留与 JVM instance.lock 的互斥。
+支持 `--data-dir`、`--web-root`、`--port`（默认 12043）和 `--reset-web-ui-key`。初次启动和轮换时仅显示一次管理密钥，磁盘保存其哈希；TLS 使用独立持久化自签名证书。系统本地数据目录下的 `FolderSpanHeadlessRust` 用于读取已安装版本的访问密钥、证书和配置。Rust 宿主继续与 JVM 共用 instance.lock。
 
 外部 Wasm 使用本次固定版本的配套资源包，解压后将 `--web-root` 指向其资源目录；不要混用其他提交的 Web。源码仓库可用 `python3 tools/web_artifact.py --verify /path/to/web-root` 校验。
 
 ```sh
 cargo build --release --locked
-target/release/folderspan-headless-rust --web-root /path/to/matching-web
-target/release/folderspan-headless-rust --data-dir /path/to/private-state --reset-web-ui-key
+target/release/folderspan-headless --web-root /path/to/matching-web
+target/release/folderspan-headless --data-dir /path/to/private-state --reset-web-ui-key
 ```
 
 官方 OAuth 仅在 Pro 构建启用：将 FOLDERSPAN_STORAGE_BROKER_URL 设置为获准使用的 HTTPS 授权代理，再执行 `cargo build --release --locked --features pro`。普通版不接受运行时 broker 配置；本次未使用生产代理或真实云账号。

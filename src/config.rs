@@ -8,6 +8,8 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 
+pub const DISPLAY_NAME: &str = "FolderSpanHeadless";
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -20,6 +22,7 @@ impl Config {
         let mut c = Self {
             data_dir: dirs::data_local_dir()
                 .context("cannot locate data directory")?
+                // Resolve existing keys, certificates, and settings after the project rename.
                 .join("FolderSpanHeadlessRust"),
             web_root: std::env::current_exe()?
                 .parent()
@@ -47,7 +50,7 @@ impl Config {
                 "--reset-web-ui-key" => c.reset_key = true,
                 "--help" | "-h" => {
                     println!(
-                        "FolderSpanHeadlessRust\n  --data-dir PATH\n  --web-root PATH\n  --port PORT (default: 12043)\n  --reset-web-ui-key"
+                        "{DISPLAY_NAME}\n  --data-dir PATH\n  --web-root PATH\n  --port PORT (default: 12043)\n  --reset-web-ui-key"
                     );
                     return Ok(None);
                 }
