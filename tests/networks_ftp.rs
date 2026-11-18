@@ -1,6 +1,6 @@
 #[path = "support/ftp_peer.rs"]
 mod ftp_peer;
-use folderspan_headless_rust::{networks, reply::Reply, session::Session};
+use folderspan_headless::{networks, reply::Reply, session::Session};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};

@@ -1,4 +1,4 @@
-# FolderSpanHeadlessRust
+# FolderSpanHeadless
 
 [简体中文](README.md)
 
@@ -6,7 +6,7 @@ An independent Rust headless host reusing pinned Compose Web. The approved host 
 
 Implemented: management v1, same-port HTTP/HTTPS and WS/WSS, local files/permissions, NONE/Zstd, device discovery/TLS/direct files/FSAR/relay, sharing/MCP, outbound HTTP, FTP/FTPS, SFTP v3–v6, SMB 2/3, WebDAV, S3, NFS v3/v4.0 and HTTP directories. Existing Nextcloud, Seafile, Google Drive and Dropbox authorization/resumable/history/native-sharing/content-encryption contracts have controlled comparisons; official authorization retains the Pro distribution boundary.
 
-Extract the matching portable package and run `./folderspan-headless-rust`, or `folderspan-headless-rust.exe` on Windows. Packages contain matching JS Web and need no Java, Cargo or Python at runtime.
+Extract the matching portable package and run `./folderspan-headless`, or `folderspan-headless.exe` on Windows. Packages contain matching JS Web and need no Java, Cargo or Python at runtime.
 
 The Nextcloud encrypted-history batches and local file compatibility fixes were verified on Linux x64. The local file tests also ran on macOS arm64/x64 and Windows x64. The table records the six-target acceptance results for `945e039`.
 
@@ -21,14 +21,14 @@ The Nextcloud encrypted-history batches and local file compatibility fixes were 
 
 Explicit specialized runs are documented separately; ignored tests are not implicitly passed. The highest required Linux GLIBC symbol is 2.34. Both Windows targets statically link the CRT. Each package contains target-specific dependency licenses and internal/external SHA-256 checksums.
 
-Options: `--data-dir`, `--web-root`, `--port` (default 12043), and `--reset-web-ui-key`. The management key is displayed once at initialization/reset; only its hash is stored. TLS uses an independent persistent self-signed certificate. Default state resides in the system local-data directory under FolderSpanHeadlessRust, without reading/migrating JVM settings; JVM instance.lock exclusion is retained.
+Options: `--data-dir`, `--web-root`, `--port` (default 12043), and `--reset-web-ui-key`. The management key is displayed once at initialization/reset; only its hash is stored. TLS uses an independent persistent self-signed certificate. The host uses `FolderSpanHeadlessRust` under the system local data directory to reuse the installed version's management key, certificate, and settings. The Rust host shares the JVM instance.lock.
 
 For external Wasm, extract the matching pinned resource archive and pass its directory to `--web-root`. Do not mix Web revisions. From the source repository, verify it with `python3 tools/web_artifact.py --verify /path/to/web-root`.
 
 ```sh
 cargo build --release --locked
-target/release/folderspan-headless-rust --web-root /path/to/matching-web
-target/release/folderspan-headless-rust --data-dir /path/to/private-state --reset-web-ui-key
+target/release/folderspan-headless --web-root /path/to/matching-web
+target/release/folderspan-headless --data-dir /path/to/private-state --reset-web-ui-key
 ```
 
 Official OAuth is enabled only for Pro builds. Set FOLDERSPAN_STORAGE_BROKER_URL to an approved HTTPS authorization broker and run `cargo build --release --locked --features pro`. Ordinary builds reject runtime broker configuration. No production broker or real cloud account was used.

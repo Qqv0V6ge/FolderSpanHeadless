@@ -200,7 +200,7 @@ if __name__ == "__main__":
     parser.add_argument("--java-home", type=Path, required=True)
     parser.add_argument("--jvm-distribution", type=Path, required=True)
     parser.add_argument("--rust-package", type=Path, required=True)
-    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/folderspan-headless-rust")
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/folderspan-headless")
     parser.add_argument("--web-root", type=Path, default=ROOT / "web-ui")
     parser.add_argument("--output", type=Path, default=ROOT / "docs/linux-x64-comparison.json")
     arguments = parser.parse_args()

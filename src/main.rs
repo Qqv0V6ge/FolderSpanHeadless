@@ -1,6 +1,6 @@
 use anyhow::Result;
-use folderspan_headless_rust::{
-    config::{Config, Credentials, private_directory},
+use folderspan_headless::{
+    config::{Config, Credentials, DISPLAY_NAME, private_directory},
     instance_lock::InstanceLock,
     server,
 };
@@ -10,7 +10,7 @@ fn main() -> Result<()> {
         return Ok(());
     };
     private_directory(&config.data_dir)?;
-    config.data_dir = folderspan_headless_rust::config::canonical_path(&config.data_dir)?;
+    config.data_dir = folderspan_headless::config::canonical_path(&config.data_dir)?;
     let jvm = server::jvm_data_dir()?;
     std::fs::create_dir_all(&jvm)?;
     let _jvm_lock = InstanceLock::acquire(&jvm.join("instance.lock"))?;
@@ -47,9 +47,9 @@ fn main() -> Result<()> {
             signal.cancel();
         });
         let app = server::App::new(config.clone(), credentials)?;
-        let listener = folderspan_headless_rust::listeners::bind_public(config.port)?;
+        let listener = folderspan_headless::listeners::bind_public(config.port)?;
         println!(
-            "FolderSpanHeadlessRust v1: http://localhost:{} and https://localhost:{}",
+            "{DISPLAY_NAME} v1: http://localhost:{} and https://localhost:{}",
             listener.local_addr()?.port(),
             listener.local_addr()?.port()
         );

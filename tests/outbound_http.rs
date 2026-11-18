@@ -1,7 +1,5 @@
 use axum::{Router, body::Body, extract::DefaultBodyLimit, response::Response, routing::any};
-use folderspan_headless_rust::{
-    outbound_http::handle, reply::Reply, session::Session, tls::Identity,
-};
+use folderspan_headless::{outbound_http::handle, reply::Reply, session::Session, tls::Identity};
 use hyper_util::{rt::TokioIo, service::TowerToHyperService};
 use serde_json::{Value, json};
 use std::{

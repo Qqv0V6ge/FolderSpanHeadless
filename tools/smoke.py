@@ -39,7 +39,7 @@ def start(binary, data, web, environment, secret=None):
             for line in pending.decode().splitlines():
                 if line.startswith("Web UI key (shown once): "):
                     secret = line.split(": ", 1)[1]
-                match = re.search(r"FolderSpanHeadlessRust v1: http://localhost:(\d+)", line)
+                match = re.search(r"FolderSpanHeadless v1: http://localhost:(\d+)", line)
                 if match:
                     return process, f"http://127.0.0.1:{match[1]}", secret, time.perf_counter() - before
         raise TimeoutError("Runtime did not become ready")
@@ -111,7 +111,7 @@ def main(binary, web):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--binary", type=Path, default=ROOT / "target/release/folderspan-headless-rust")
+    p.add_argument("--binary", type=Path, default=ROOT / "target/release/folderspan-headless")
     p.add_argument("--web-root", type=Path, default=ROOT / "web-ui")
     a = p.parse_args()
     main(a.binary.resolve(), a.web_root.resolve())

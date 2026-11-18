@@ -159,7 +159,7 @@ class ArtifactTests(unittest.TestCase):
             os.utime(root / "LICENSE", (0, 0))
             with patch.object(portable, "ROOT", root):
                 output = portable.package(target, binary, web, root / "dist")
-            prefix = "FolderSpanHeadlessRust-0.1.0-windows-x64-preview/"
+            prefix = "FolderSpanHeadless-0.1.0-windows-x64-preview/"
             with zipfile.ZipFile(output) as archive:
                 self.assertEqual(archive.read(prefix + "LICENSE"), b"fixture LICENSE")
                 self.assertEqual(archive.getinfo(prefix + "LICENSE").date_time[0], 1980)

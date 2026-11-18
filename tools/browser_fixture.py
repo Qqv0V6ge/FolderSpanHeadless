@@ -64,7 +64,7 @@ def main():
             data = root / kind
             data.mkdir()
             environment = {**os.environ, "XDG_DATA_HOME": str(data / "xdg")}
-            process, base, secret, _ = start(ROOT / "target/release/folderspan-headless-rust",
+            process, base, secret, _ = start(ROOT / "target/release/folderspan-headless",
                                              data / "data", web, environment)
             stack.callback(stop, process)
             info[kind] = {"base": base, "secret": secret}

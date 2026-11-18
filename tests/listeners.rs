@@ -1,4 +1,4 @@
-use folderspan_headless_rust::{
+use folderspan_headless::{
     devices,
     files::FilePolicy,
     listeners,
@@ -21,7 +21,7 @@ struct Host {
 impl Host {
     fn new() -> Self {
         let root = tempfile::tempdir_in(
-            folderspan_headless_rust::config::canonical_path(&std::env::temp_dir()).unwrap(),
+            folderspan_headless::config::canonical_path(&std::env::temp_dir()).unwrap(),
         )
         .unwrap();
         let private = root.path().join("private");
@@ -524,11 +524,11 @@ impl Host {
         }
         (client, server)
     }
-    async fn frame(&self, handle: &str, kind: u8) -> folderspan_headless_rust::transport::Frame {
+    async fn frame(&self, handle: &str, kind: u8) -> folderspan_headless::transport::Frame {
         let event = self.event().await;
         assert_eq!(event.handle, handle);
         assert_eq!(event.kind, "device-frames");
-        let frame = folderspan_headless_rust::transport::Frame::decode(&event.body).unwrap();
+        let frame = folderspan_headless::transport::Frame::decode(&event.body).unwrap();
         assert_eq!(frame.kind, kind);
         frame
     }
@@ -603,7 +603,7 @@ async fn framed_stream_ids_credit_body_channel_control_and_ping() {
     let s = h.session.clone();
     let id = client.clone();
     let blocked = tokio::spawn(async move {
-        folderspan_headless_rust::transport::handle(
+        folderspan_headless::transport::handle(
             "POST",
             &format!(
                 "/api/web-ui/platform/devices/transport?handle={id}&operation=data&streamId=1"
@@ -646,7 +646,7 @@ async fn framed_stream_ids_credit_body_channel_control_and_ping() {
     let s = h.session.clone();
     let id = client.clone();
     let ping = tokio::spawn(async move {
-        folderspan_headless_rust::transport::handle(
+        folderspan_headless::transport::handle(
             "POST",
             &format!("/api/web-ui/platform/devices/transport?handle={id}&operation=control"),
             serde_json::to_vec(&json!({"operation":"ping","payload":[7,-1]})).unwrap(),
@@ -768,7 +768,7 @@ async fn reset_and_release_wake_credit_waiters_and_stream_limits_are_bounded() {
     let s = h.session.clone();
     let id = client.clone();
     let blocked = tokio::spawn(async move {
-        folderspan_headless_rust::transport::handle(
+        folderspan_headless::transport::handle(
             "POST",
             &format!(
                 "/api/web-ui/platform/devices/transport?handle={id}&operation=data&streamId=3"
@@ -955,7 +955,7 @@ async fn incomplete_host_receive_removes_only_new_targets_and_keeps_existing_evi
             let event = h.event().await;
             assert_eq!(event.kind, "device-frames");
             assert_eq!(
-                folderspan_headless_rust::transport::Frame::decode(&event.body)
+                folderspan_headless::transport::Frame::decode(&event.body)
                     .unwrap()
                     .kind,
                 5

@@ -1,4 +1,4 @@
-use folderspan_headless_rust::{
+use folderspan_headless::{
     reply::Reply,
     session::Session,
     storage_accounts::{self, Storage},

@@ -12,7 +12,8 @@ def main(target):
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target], cwd=ROOT))
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     selected = set()
-    pending = [metadata["resolve"]["root"]]
+    root = metadata["resolve"]["root"]
+    pending = [root]
     while pending:
         node = pending.pop()
         if node in selected:
@@ -25,7 +26,7 @@ def main(target):
     output.mkdir(parents=True, exist_ok=True)
     index = []
     for package in metadata["packages"]:
-        if package["id"] not in selected or package["name"] == "folderspan-headless-rust":
+        if package["id"] not in selected or package["id"] == root:
             continue
         source = Path(package["manifest_path"]).parent
         dest = output / (package["name"] + "-" + package["version"])

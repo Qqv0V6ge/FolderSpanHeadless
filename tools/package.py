@@ -55,12 +55,12 @@ def package(target, binary, web, destination):
     if artifact["kind"] != "js":
         raise ValueError("Default portable distributions require JS Web; Wasm uses an external directory")
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
-    name = f"FolderSpanHeadlessRust-{version}-{TARGETS[target][0]}-preview"
+    name = f"FolderSpanHeadless-{version}-{TARGETS[target][0]}-preview"
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        executable = "folderspan-headless-rust" + (".exe" if "windows" in target else "")
+        executable = "folderspan-headless" + (".exe" if "windows" in target else "")
         shutil.copy2(binary, stage / executable)
         shutil.copytree(web, stage / "web-ui")
         for file in ("LICENSE", "NOTICE", "README.md", "README.en.md", "Cargo.lock", "upstream.lock.json"):
@@ -99,5 +99,5 @@ if __name__ == "__main__":
     p.add_argument("--output", type=Path, default=ROOT / "dist")
     a = p.parse_args()
     suffix = ".exe" if "windows" in a.target else ""
-    binary = a.binary or ROOT / "target" / a.target / "release" / ("folderspan-headless-rust" + suffix)
+    binary = a.binary or ROOT / "target" / a.target / "release" / ("folderspan-headless" + suffix)
     print(package(a.target, binary, a.web_root, a.output))

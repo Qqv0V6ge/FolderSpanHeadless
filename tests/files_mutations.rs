@@ -1,4 +1,4 @@
-use folderspan_headless_rust::{
+use folderspan_headless::{
     config::canonical_path, files::FilePolicy, reply::Reply, session::Session,
 };
 use serde_json::{Value, json};

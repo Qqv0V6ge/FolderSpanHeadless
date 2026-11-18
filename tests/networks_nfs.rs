@@ -1,4 +1,4 @@
-use folderspan_headless_rust::{networks, reply::Reply, session::Session};
+use folderspan_headless::{networks, reply::Reply, session::Session};
 use serde_json::{Value, json};
 use std::{
     io::BufRead,
