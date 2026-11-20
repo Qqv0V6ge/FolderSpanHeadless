@@ -13,6 +13,7 @@ PREFIXES = {
     "WebUiStorageContentPlatform.kt": "/storage/content/",
     "WebUiStorageAdvancedPlatform.kt": "/networks/advanced/",
     "WebUiDevicePlatform.kt": "/devices/",
+    "WebUiOfficialSignaling.kt": "/devices/",
     "WebUiDeviceStreams.kt": "/devices/",
     "WebUiHttpListener.jvm.kt": "/listeners",
     "WebUiOutboundHttp.jvm.kt": "/http",
@@ -29,14 +30,14 @@ def generate(source):
             for method, path in [("POST","/compression"),("GET","/compression"),("PUT","/compression"),("POST","/compression/finish")]:
                 records.append({"kind":"route","method":method,"path":"/api/web-ui/platform"+path,"source":str(relative),"line":text[:text.index('if (request.method == "POST"' if method=="POST" and path=="/compression" else '"'+method+'" ->')].count("\n")+1,"sha256":sha,"implemented":True})
 
-        for match in re.finditer(r'"(GET|POST|PUT|DELETE)"\s+to\s+"([^"]*)"', text):
+        for match in re.finditer(r'"(GET|POST|PUT|DELETE)"\s+(?:to\s+|&& operation ==\s+)"([^"]*)"', text):
             method, suffix = match.groups()
             path = "/api/web-ui/platform" + prefix + suffix
             if name == "WebUiCompression.jvm.kt":
                 continue
             records.append({"kind": "route", "method": method, "path": path,
                             "source": str(relative), "line": text[:match.start()].count("\n") + 1,
-                            "sha256": sha, "implemented": name == "WebUiPlatform.jvm.kt"})
+                            "sha256": sha, "implemented": name in {"WebUiPlatform.jvm.kt", "WebUiOfficialSignaling.kt"}})
         for line, value in enumerate(text.splitlines(), 1):
             selectors = re.findall(r'operation\s*==\s*"([a-z][a-z0-9-]*)"', value)
             if "->" in value:

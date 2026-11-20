@@ -1,6 +1,6 @@
 # Stage verification record
 
-Historical stage observations are retained below; earlier pending statements do not describe the final state. See the final 2026-11-18 section and the current capability matrix.
+This record retains historical results. See “JVM Headless synchronization” below and the capability matrix for the current baseline and verification scope.
 
 Executed on the selected Linux development host `fedora`, directory `/home/webb/FolderSpanProjects/FolderSpanHeadlessRust`, x86_64, Cargo/Rust 1.88.0. The native application does not require Java at runtime.
 
@@ -439,3 +439,13 @@ On the Linux development host (x86_64), `tools/local_file_conformance.py` passed
 The pinned JS Web fixture contained a `.JPG` sample and a text sample. The Image filter counted one entry and displayed only the image sample when selected. The isolated browser and Runtime were stopped afterward.
 
 On Linux x64, `cargo test --offline --locked --all-targets` passed 133 tests with 8 ignored by default. Strict Clippy for both editions, the release build, and the shared Nextcloud batch regression passed. On the M4 Mac, `cargo test --offline --locked --target <target> --test files_mutations` passed two tests each on native arm64 and Rosetta x64. On Windows 10 x64, all three file tests passed with MSVC and test debug info disabled. The updated Linux x64 portable archive requires GLIBC symbols through 2.34. The six-target acceptance table records the earlier `945e039` results.
+
+## JVM Headless synchronization
+
+Standard and Pro JS and Wasm artifacts were built locally on Fedora x86_64 from Git archives of FolderSpan `ab581881` and Pro `7f43417`. Gradle used JDK 17, `--no-daemon`, `--no-configuration-cache`, and an external initialization script that disabled webpack minification. All 3129 upstream files and 257 Pro files matched the archives after building. All four Web artifacts passed checksum verification and JVM `:app:headlessRuntime:test` passed one test.
+
+Rust follows JVM in removing the old direct-invite version declaration and adding the Pro gateway declaration, signed WSS relay and resource cleanup. A synthetic local peer covered text in both directions, frame limits, cross-session handle rejection and cancellation of pending reads on close. Management tests for both editions also checked their respective capability declarations and rejection of other gateways.
+
+Standard Rust passed 135 tests under `cargo test --offline --locked --all-targets`, with eight ignored by default. Pro passed one test under `cargo test --offline --locked --features pro --test runtime`. All eight Python tests and strict OpenSpec validation passed. Clippy on Rust 1.94 passed with the existing `collapsible_if` and `manual_is_multiple_of` findings suppressed. Standard and Pro JS and Wasm each signed in from Chromium, opened the management WebSocket and requested the file roots. The matching Linux x64 release binaries passed the HTTP/WSS v1 probes with all four artifacts.
+
+Official room entry and cross-network transfer were not tested with a production account. The six-target acceptance results refer to the earlier baseline.

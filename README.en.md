@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-An independent Rust headless host reusing pinned Compose Web. The approved host implementation and controlled compatibility acceptance are complete, with Windows arm64 execution explicitly waived by the user. Delivery uses 0.1.0 portable preview packages; a remote repository, public release and installers are separate work. See the [matrix](docs/capability-matrix.en.md) and [verification record](docs/verification.en.md) for precise scope, devices, commands and results.
+An independent Rust headless host reusing pinned Compose Web. The current baseline is FolderSpan `ab581881` and Pro `7f43417`. Delivery uses 0.1.0 portable preview packages. See the [capability matrix](docs/capability-matrix.en.md) and [verification record](docs/verification.en.md) for compatibility scope, current checks and historical platform results.
 
 Implemented: management v1, same-port HTTP/HTTPS and WS/WSS, local files/permissions, NONE/Zstd, device discovery/TLS/direct files/FSAR/relay, sharing/MCP, outbound HTTP, FTP/FTPS, SFTP v3–v6, SMB 2/3, WebDAV, S3, NFS v3/v4.0 and HTTP directories. Existing Nextcloud, Seafile, Google Drive and Dropbox authorization/resumable/history/native-sharing/content-encryption contracts have controlled comparisons; official authorization retains the Pro distribution boundary.
 
@@ -32,6 +32,8 @@ target/release/folderspan-headless --data-dir /path/to/private-state --reset-web
 ```
 
 Official OAuth is enabled only for Pro builds. Set FOLDERSPAN_STORAGE_BROKER_URL to an approved HTTPS authorization broker and run `cargo build --release --locked --features pro`. Ordinary builds reject runtime broker configuration. No production broker or real cloud account was used.
+
+For official cross-network rooms in Web, run a host built with `--features pro` and point `--web-root` at the matching Pro JS or Wasm artifact. The management connection requires HTTPS or local loopback. The Rust host relays official signaling to the same pinned WSS gateway as the JVM host. Default portable packages bundle standard Web.
 
 storage-accounts.json is an authenticated encrypted envelope containing protected upload/task records. Its restricted storage-account-key.bin must be backed up with it. Password locations, logical views, private staging, authenticated history, atomic publication and uncertain-write recovery are connected; enter content passwords again after restart. Authenticated metadata does not hide filenames. Valid plaintext state from old Rust previews is upgraded in place; JVM state is not read.
 

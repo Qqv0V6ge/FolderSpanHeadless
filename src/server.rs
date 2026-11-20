@@ -147,7 +147,7 @@ impl App {
         path: &str,
         body: Vec<u8>,
         session: Arc<Session>,
-        content_password_allowed: bool,
+        allows_credentials: bool,
     ) -> Reply {
         let Ok(permit) = session.operations.clone().try_acquire_owned() else {
             return Reply::error(429, "capacity", "management request capacity reached");
@@ -184,7 +184,7 @@ impl App {
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
                 result=crate::networks::content::handle(method,path,body,&session,&self.storage,
-                    crate::networks::content::Host{cache_root:self.config.data_dir.join("content-transfers"),files:self.files.clone()},content_password_allowed)=>result.unwrap_or_else(Reply::from_error),
+                    crate::networks::content::Host{cache_root:self.config.data_dir.join("content-transfers"),files:self.files.clone()},allows_credentials)=>result.unwrap_or_else(Reply::from_error),
             };
         }
         if path.starts_with("/api/web-ui/platform/storage/") {
@@ -192,6 +192,24 @@ impl App {
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
                 result=crate::storage_accounts::handle(method,path,body,&session,&self.storage)=>result.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if let Some(path) = path.strip_prefix("/api/web-ui/platform/devices/official-signaling/") {
+            if !cfg!(feature = "pro") {
+                return Reply::error(404, "not_found", "official signaling is unavailable");
+            }
+            if !allows_credentials {
+                return Reply::error(
+                    403,
+                    "forbidden",
+                    "official signaling requires HTTPS or loopback",
+                );
+            }
+            let (operation, query) = path.split_once('?').unwrap_or((path, ""));
+            let _permit = permit;
+            return tokio::select! {
+                _ = session.cancel.cancelled() => Reply::error(401, "unauthorized", "session expired"),
+                result = crate::official_signaling::handle(method, operation, query, &body, &session) => result.unwrap_or_else(Reply::from_error),
             };
         }
         if path.starts_with("/api/web-ui/platform/devices/") {
@@ -241,7 +259,8 @@ impl App {
         json!({"separator":std::path::MAIN_SEPARATOR_STR,"home":dirs::home_dir().unwrap_or_default(),
             "cache":s.cache,"app":std::env::current_dir().unwrap_or_default(),"roots":roots(),
             "interfaces":interfaces(),"fingerprint":self.identity.fingerprint,"publicKey":self.identity.public_key,"compressionCodecs":[0,1],
-            "deviceCertificatePem":self.identity.certificate_pem,"directInviteVersion":1,
+            "deviceCertificatePem":self.identity.certificate_pem,
+            "officialSignalingGateway":if cfg!(feature = "pro"){crate::official_signaling::GATEWAY}else{""},
             "caseInsensitive":cfg!(any(windows,target_os="macos")),
             "sensitivePaths":self.files.private.iter().map(|p|json!({"path":p,"sensitivity":"critical","category":"application_private_data","descendants":true})).collect::<Vec<_>>(),
             "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|crate::config::DISPLAY_NAME.to_owned())})
@@ -264,7 +283,7 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     }
     headers.get(name)?.to_str().ok()
 }
-fn content_password_allowed(connection: &Connection, headers: &HeaderMap) -> bool {
+fn allows_credentials(connection: &Connection, headers: &HeaderMap) -> bool {
     if connection.scheme == "https" {
         return true;
     }
@@ -316,7 +335,7 @@ async fn socket_upgrade(
             .max_write_buffer_size(wire::WIRE_LIMIT * 2)
             .on_upgrade(move |ws| async move {
                 let _permit = permit;
-                socket(app, ws, content_password_allowed(&c, &headers)).await
+                socket(app, ws, allows_credentials(&c, &headers)).await
             }),
         Err(_) => Reply::error(403, "forbidden", "invalid WebSocket upgrade").into_response(),
     }
@@ -433,7 +452,7 @@ async fn http(
                             &parts.uri.to_string(),
                             body.to_vec(),
                             session,
-                            content_password_allowed(&c, &parts.headers),
+                            allows_credentials(&c, &parts.headers),
                         )
                         .await
                     }
@@ -546,7 +565,7 @@ async fn send(ws: &mut WebSocket, p: Packet) -> Result<()> {
     .await??;
     Ok(())
 }
-async fn socket(app: Arc<App>, mut ws: WebSocket, content_password_allowed: bool) {
+async fn socket(app: Arc<App>, mut ws: WebSocket, allows_credentials: bool) {
     let auth = timeout(Duration::from_secs(5), receive(&mut ws)).await;
     let Ok(Ok(auth)) = auth else { return };
     if auth.header.kind != "auth"
@@ -562,14 +581,14 @@ async fn socket(app: Arc<App>, mut ws: WebSocket, content_password_allowed: bool
     if session.attach().is_err() {
         return;
     }
-    let _ = serve_socket(&app, &session, &mut ws, content_password_allowed).await;
+    let _ = serve_socket(&app, &session, &mut ws, allows_credentials).await;
     app.release(&session.token);
 }
 async fn serve_socket(
     app: &Arc<App>,
     s: &Arc<Session>,
     ws: &mut WebSocket,
-    content_password_allowed: bool,
+    allows_credentials: bool,
 ) -> Result<()> {
     let mut ready = Packet::new("authenticated");
     ready.header.status = 200;
@@ -616,7 +635,7 @@ async fn serve_socket(
                             }
                             ensure!(matches!(h.method.as_str(),"GET"|"POST"|"PUT"|"DELETE")&&wire::is_command_route(&h.method,&h.path),"invalid command route");
                             let app=app.clone();let s=s.clone();let id=h.id;s.touch();
-                            let task=jobs.spawn(async move{let response=app.operation(&h.method,&h.path,packet.body,s,content_password_allowed).await;(id,response)});
+                            let task=jobs.spawn(async move{let response=app.operation(&h.method,&h.path,packet.body,s,allows_credentials).await;(id,response)});
                             tasks.insert(id,task);
                         },
                         _=>anyhow::bail!("unexpected management message"),
@@ -691,7 +710,7 @@ mod content_origin_tests {
             // Forwarding claims do not alter the listener's transport evidence.
             headers.insert("x-forwarded-proto", "https".parse().unwrap());
             headers.insert("x-forwarded-for", "127.0.0.1".parse().unwrap());
-            content_password_allowed(
+            allows_credentials(
                 &Connection {
                     scheme,
                     remote: peer.parse().unwrap(),
@@ -728,9 +747,9 @@ mod content_origin_tests {
             remote: "127.0.0.1".parse().unwrap(),
         };
         let mut headers = HeaderMap::new();
-        assert!(!content_password_allowed(&connection, &headers));
+        assert!(!allows_credentials(&connection, &headers));
         headers.append("host", "localhost".parse().unwrap());
         headers.append("host", "localhost".parse().unwrap());
-        assert!(!content_password_allowed(&connection, &headers));
+        assert!(!allows_credentials(&connection, &headers));
     }
 }

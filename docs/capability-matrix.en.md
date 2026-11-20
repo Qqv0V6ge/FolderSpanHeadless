@@ -1,19 +1,19 @@
 # Capability and acceptance matrix
 
-This matrix covers the host contracts of pinned ordinary upstream `860e821f` and Pro `84aefe76`. Implementation, controlled protocol comparisons and the six JS/Wasm browser flow categories are complete; Windows arm64 execution is explicitly waived by the user. Delivery remains a 0.1.0 portable preview, without a public remote or release tag. These results do not establish compatibility with every production account, server product or hardware combination.
+The current host baseline is standard upstream `ab581881` and Pro `7f43417`. The earlier dual-host protocol comparisons, six browser flow categories and six-target acceptance used standard upstream `860e821f` and Pro `84aefe76`. Windows arm64 execution was explicitly waived. Delivery uses 0.1.0 portable previews.
 
 See [routes.json](../compatibility/routes.json) for source locations/hashes, [verification.en.md](verification.en.md) for commands/devices/evidence, and [browser-acceptance.json](browser-acceptance.json) for browser results.
 
 | Capability | Result | Evidence and pinned behavior |
 | --- | --- | --- |
-| Independent Cargo/OpenSpec, ordinary/Pro pins, external Web | Passed | No Pro sources distributed; 3096 original files unchanged; individual JS/Wasm hashes pinned |
+| Independent Cargo/OpenSpec, standard/Pro pins, external Web | Passed | Standard and Pro Web have separate checksums. Both are bound to the FolderSpan revision, and Pro artifacts also require the Pro revision. |
 | HTTP/HTTPS, WS/WSS, CLI, management v1 | Passed | Same port, default 12043, defaults/version errors, header/body bounds and offline key reset; v4 documentation differences retained |
 | Host/Origin/CORS, explicit tokens, ownership | Passed | Origin/duplicate-header rejection, session-scoped handles and private-path guards |
 | Requests, approvals, cancellation, expiry, disconnect, exit | Passed | Shared concurrent approval/capacity/resource/event/lease/cleanup checks; uncertain writes are never automatically replayed |
 | Local files, metadata, directories, permissions, ranges | Passed | Unicode/trailing spaces, 5 GiB ranges, conflicts, symlink/reparse/private-ancestor guards; directory handles on Unix and atomic no-replace NT rename on Windows; dedicated coverage for extension filters, file ownership, and timestamps on directories and read-only files |
 | NONE/Zstd and bounded temporary streams | Passed | Bidirectional JVM/Rust cross-decoding of empty/boundary/multi-chunk data; truncation/trailing-data regression tests |
 | RSA/TLS identity and signatures | Passed | Persistence, ALPN, fingerprints, valid/invalid signatures and platform suites |
-| Direct-invite host capability v1 | Shared JVM and Rust contract passed | The authenticated session returns the public certificate and version. The extracted RSA key matches the host identity. Pinned connections negotiate `folderspan/1` and reject the wrong fingerprint. Handles are scoped to the session. Logging out or closing the management connection releases handshake sockets, including dials waiting for a TLS reply. Wasm shows an upgrade prompt when connected to the older host. |
+| Pro official-room signaling | Local fixture passed | The Pro host advertises the fixed official gateway, validates signed request headers and relays WSS text frames through session-scoped handles. Credentials require HTTPS or actual local loopback. The host follows JVM in removing the old direct-invite declaration. Device certificates and fingerprint-pinned dialing remain available. |
 | JVM/Rust instance exclusion | Passed with waiver | Two-way system locks/release on Linux x64, macOS arm64/x64 and Windows x64; Windows arm64 not executed |
 | FTP/FTPS | Shared contracts passed | Active/passive, six encodings, Unix/DOS LIST, paging/streams/copy/move/cancel; pinned JVM validity/hostname policy retained without adding CA-chain rejection |
 | SFTP v3–v6 | Shared and real protocol servers passed | Eight Apache SSHD and eighteen OpenSSH certificate combinations; approvals, known_hosts, credentials, lstat and host-certificate validation |

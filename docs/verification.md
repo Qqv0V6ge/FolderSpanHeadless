@@ -1,6 +1,6 @@
 # 阶段验证记录
 
-本文按阶段保留历史记录；早期的“待实现/未验证”描述不代表最终状态。最新结论见文末“2026-11-18 最终受控验收”及当前能力矩阵。
+本文按阶段保留历史记录。当前基线与复验范围见文末“同步 JVM Headless”及能力矩阵。
 
 本轮在 Linux 主力开发机 `fedora`、`/home/webb/FolderSpanProjects/FolderSpanHeadlessRust` 执行。宿主为 x86_64，Cargo/Rust 工具链为 1.88.0；单 Cargo 应用，运行时无需 Java。
 
@@ -441,3 +441,13 @@ Rust 吞吐样本约 696–1514 MiB/s，不能外推公网或全部协议。体�
 固定 JS Web 的隔离测试目录包含一张扩展名为 `.JPG` 的样例和一个文本样例。“图片”显示 1 项，点选后列表只显示图片样例。验证后关闭测试浏览器及 Runtime。
 
 Linux x64 执行 `cargo test --offline --locked --all-targets`，133 通过、8 默认忽略。普通和 Pro 严格 Clippy、release 构建及 Nextcloud 双宿主批量回归通过。macOS M4 在原生 arm64 和 Rosetta x64 分别执行 `cargo test --offline --locked --target <target> --test files_mutations`，各 2 项通过。Windows 10 x64 使用 MSVC、关闭测试调试信息，执行同一专项，3 项通过。此次更新提供 Linux x64 便携包，其 GLIBC 符号要求最高为 2.34。六目标验收表记录此前 `945e039` 的结果。
+
+## 同步 JVM Headless
+
+在本机 Fedora x86_64，从 FolderSpan `ab581881` 和 Pro `7f43417` 的 Git 归档构建普通及 Pro 的 JS、Wasm 制品。Gradle 使用 JDK 17、`--no-daemon`、`--no-configuration-cache`，通过外部初始化脚本关闭 webpack 最小化。构建后逐文件复核了 3129 个上游文件和 257 个 Pro 文件，四个 Web 制品均通过锁定摘要校验。JVM `:app:headlessRuntime:test` 通过 1 项。
+
+Rust 跟随 JVM 移除了旧直连邀请版本声明，增加 Pro 官方网关声明、带签名头的 WSS 转发和资源释放。本机合成对端覆盖双向文本、帧长度限制、跨会话句柄拒绝和关闭后唤醒挂起读取。普通版和 Pro 的管理测试也验证了各自的能力声明及非官方网关拒绝。
+
+普通 Rust `cargo test --offline --locked --all-targets` 通过 135 项，8 项默认忽略。Pro `cargo test --offline --locked --features pro --test runtime` 通过 1 项。Python 测试通过 8 项，OpenSpec 严格验证通过。Clippy 在 Rust 1.94 下跳过已有的 `collapsible_if` 和 `manual_is_multiple_of` 两类告警后通过。普通及 Pro 的 JS、Wasm 均在 Chromium 完成登录、建立管理 WebSocket 并发起文件根目录请求，四套制品搭配对应 Linux x64 release 二进制通过 HTTP/WSS v1 探针。
+
+本轮未使用生产账号验证官方入房及跨网传输，六目标验收仍以此前记录为准。

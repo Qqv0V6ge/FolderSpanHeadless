@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-独立 Rust 无头宿主，复用固定 Compose Web。已完成批准计划中的宿主能力对齐和受控兼容验收，Windows arm64 运行按用户确认豁免。交付使用 0.1.0 便携预览包；远程仓库、公开发布和安装器另行安排。能力边界见 [矩阵](docs/capability-matrix.md)，实际设备、命令及结果见 [验收记录](docs/verification.md)。
+独立 Rust 无头宿主，复用固定 Compose Web。当前基线为 FolderSpan `ab581881` 和 Pro `7f43417`。交付使用 0.1.0 便携预览包。兼容范围、复验结果和历史平台验收见 [能力矩阵](docs/capability-matrix.md) 与 [验收记录](docs/verification.md)。
 
 覆盖管理协议 v1、同端口 HTTP/HTTPS 与 WS/WSS、本机文件与权限、NONE/Zstd、设备发现/TLS/直接文件/FSAR 归档/中继、分享/MCP、出站 HTTP，以及 FTP/FTPS、SFTP v3–v6、SMB 2/3、WebDAV、S3、NFS v3/v4.0、HTTP 目录。Nextcloud、Seafile、Google Drive、Dropbox 的既有授权、续传、历史、原生分享和内容加密契约均有受控对照；官方授权保留 Pro 分发边界。
 
@@ -32,6 +32,8 @@ target/release/folderspan-headless --data-dir /path/to/private-state --reset-web
 ```
 
 官方 OAuth 仅在 Pro 构建启用：将 FOLDERSPAN_STORAGE_BROKER_URL 设置为获准使用的 HTTPS 授权代理，再执行 `cargo build --release --locked --features pro`。普通版不接受运行时 broker 配置；本次未使用生产代理或真实云账号。
+
+Web 端使用官方跨网房间时，运行 `--features pro` 构建的宿主，并用 `--web-root` 指向同一基线的 Pro JS 或 Wasm 制品。管理连接需使用 HTTPS 或本机回环地址。Rust 宿主将官方信令转发到与 JVM 相同的固定 WSS 网关。默认便携包携带普通版 Web。
 
 storage-accounts.json 是认证加密信封，也保存受保护的续传/任务记录；主密钥位于同目录受限的 storage-account-key.bin，备份需要同时保管。密码位置、逻辑视图、私有暂存、认证历史、原子发布及不确定写恢复已接通；重启后重新输入内容密码。认证元数据不隐藏文件名。旧 Rust 预览的有效明文库会原地升级，不读取 JVM 状态。
 

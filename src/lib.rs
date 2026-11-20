@@ -9,6 +9,7 @@ pub mod http_directory;
 pub mod instance_lock;
 pub mod listeners;
 pub mod networks;
+mod official_signaling;
 pub mod outbound_http;
 pub mod reply;
 pub mod s3;

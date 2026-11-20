@@ -52,6 +52,8 @@ def package(target, binary, web, destination):
     validate_binary(binary, target)
     lock = json.loads((ROOT / "upstream.lock.json").read_text())
     artifact = verify(web, lock)
+    if artifact.get("edition", "standard") != "standard":
+        raise ValueError("Portable previews require standard Web; Pro uses an external directory")
     if artifact["kind"] != "js":
         raise ValueError("Default portable distributions require JS Web; Wasm uses an external directory")
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]

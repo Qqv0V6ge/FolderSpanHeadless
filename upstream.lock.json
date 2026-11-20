@@ -1,20 +1,30 @@
 {
-  "upstreamCommit": "860e821fabaf3504908da39275e65cfb09fe255d",
-  "proCommit": "84aefe76310da28d92d0b0efe5bb102ff8639536",
+  "upstreamCommit": "ab581881cdea14404482a63c8bb06cb84bf54da8",
+  "proCommit": "7f434177b3c816bd602e65bcabb47a7d56f2e164",
   "protocolVersion": 1,
   "specificationVersion": 4,
   "web": {
     "js": {
-      "treeSha256": "6978168a7f1106b5194483b14532b9e48fb8ce79ba45fe8549e1dda49b40a0ba",
+      "treeSha256": "09b1777215304deae5d02261e92858b099b61bb723d71de1e7a8cb4f80cd85ad",
       "fileCount": 73
     },
     "wasm": {
-      "treeSha256": "11b31c1b53aa69703122957b665b2d2a5bd5cece4c73410113ab4edccef8fd1a",
+      "treeSha256": "5e21cc6264c9812fe7dfebc3bbabd54524eb756460109994a4e7df0181a1c434",
       "fileCount": 69
     }
   },
   "sourceArchiveSha256": {
-    "upstream": "eb26cec698d7248bbd3e0660099d8c0dc0445ebb43d2a7de6fbabbb3721ac1a9",
-    "pro": "a7bd6dfbf1edafaf0afec7180adc060c47859ad5806810d48af2c65e68007afe"
+    "upstream": "e5fffe374b3696f12279b2d5317518e07d94134530d432c907d519e58d2575bb",
+    "pro": "c96580d17d0cb86ff333db4e284d82458c46965aa0db7806451ce2e6681c6414"
+  },
+  "proWeb": {
+    "js": {
+      "treeSha256": "2497c2b310f365bf57fa63ede07bb9a95cae3d2e60abe9280e92c9807f9d1109",
+      "fileCount": 69
+    },
+    "wasm": {
+      "treeSha256": "06e6f004a57753c05577c7eaf9810312d1736c64be4e8f514a66b6d93c8551c6",
+      "fileCount": 65
+    }
   }
 }

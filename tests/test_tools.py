@@ -17,6 +17,26 @@ portable = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(portable)
 
 class ArtifactTests(unittest.TestCase):
+    def test_pro_artifact_has_an_independent_revision_and_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            source.mkdir()
+            (source / "index.html").write_text("pro fixture")
+            lock = {"upstreamCommit": "upstream", "proCommit": "pro", "web": {}}
+            lock_path = root / "upstream.lock.json"
+            lock_path.write_text(json.dumps(lock))
+            artifact = root / "sealed-pro"
+            with patch.object(web_artifact, "ROOT", root):
+                web_artifact.seal(source, artifact, "js", "pro")
+            lock = json.loads(lock_path.read_text())
+            self.assertEqual(lock["web"], {})
+            self.assertEqual(web_artifact.verify(artifact, lock)["proCommit"], "pro")
+            with self.assertRaisesRegex(ValueError, "pinned Pro source"):
+                web_artifact.verify(artifact, dict(lock, proCommit="other"))
+            with self.assertRaisesRegex(ValueError, "not pinned"):
+                web_artifact.verify(artifact, dict(lock, proWeb={}))
+
     def test_missing_extra_and_tampered_files_are_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

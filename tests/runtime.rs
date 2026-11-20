@@ -134,7 +134,15 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .unwrap();
     let token = login["sessionToken"].as_str().unwrap();
     assert_eq!(login["host"]["fingerprint"].as_str().unwrap().len(), 64);
-    assert_eq!(login["host"]["directInviteVersion"], 1);
+    assert!(login["host"].get("directInviteVersion").is_none());
+    assert_eq!(
+        login["host"]["officialSignalingGateway"],
+        if cfg!(feature = "pro") {
+            "wss://api.folderspan.com/api/v1/webrtc/ws"
+        } else {
+            ""
+        }
+    );
     let certificate = login["host"]["deviceCertificatePem"].as_str().unwrap();
     assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----"));
     assert!(login["host"]["privateKey"].is_null());
@@ -383,6 +391,18 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
     assert_eq!(
         serde_json::from_slice::<Value>(&public_key.body).unwrap(),
         login["host"]["publicKey"],
+    );
+    let invalid_gateway = command(
+        &mut ws,
+        10001,
+        "POST",
+        "/api/web-ui/platform/devices/official-signaling/open",
+        serde_json::to_vec(&json!({"gatewayUrl":"wss://fixture.example/ws","headers":{}})).unwrap(),
+    )
+    .await;
+    assert_eq!(
+        invalid_gateway.header.status,
+        if cfg!(feature = "pro") { 400 } else { 404 }
     );
     ws.close(None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
