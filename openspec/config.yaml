@@ -1,7 +1,0 @@
-schema: spec-driven
-context: |
-  独立 Rust 宿主，固定 FolderSpan 860e821fabaf3504908da39275e65cfb09fe255d，
-  Pro 84aefe76310da28d92d0b0efe5bb102ff8639536。实际协议 v1；上游规范 v4 为已知差异。
-  只接管宿主平台能力，浏览器继续承担共享业务、审批与 WebRTC。
-  独立状态、不迁移 JVM 配置；首版完整对齐，允许分阶段实施。
-  未实现或未验证的能力不得声明通过，禁止通过假成功补齐接口。
