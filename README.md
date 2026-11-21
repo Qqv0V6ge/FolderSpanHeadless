@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-FolderSpan 的独立 Rust 无界面宿主，使用配套的 Compose Web。当前基线为 FolderSpan `ab581881` 和 Pro `7f43417`。交付使用 0.1.0 便携预览包。兼容范围、复验结果和历史平台验收见 [能力矩阵](docs/capability-matrix.md) 与 [验收记录](docs/verification.md)。
+FolderSpan 的独立 Rust 无界面宿主，使用配套的 Compose Web。当前基线为 FolderSpan `4a65f1e7` 和 Pro `7f43417`。交付使用 0.1.0 便携预览包。兼容范围、复验结果和历史平台验收见 [能力矩阵](docs/capability-matrix.md) 与 [验收记录](docs/verification.md)。
 
 覆盖管理协议 v1、同端口 HTTP/HTTPS 与 WS/WSS、本机文件与权限、NONE/Zstd、设备发现/TLS/直接文件/FSAR 归档/中继、分享/MCP、出站 HTTP，以及 FTP/FTPS、SFTP v3–v6、SMB 2/3、WebDAV、S3、NFS v3/v4.0、HTTP 目录。Nextcloud、Seafile、Google Drive、Dropbox 的既有授权、续传、历史、原生分享和内容加密契约均有受控对照；官方授权保留 Pro 分发边界。
 

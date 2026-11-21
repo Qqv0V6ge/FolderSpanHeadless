@@ -1,6 +1,6 @@
 # 兼容基线
 
-上游 `ab581881cdea14404482a63c8bb06cb84bf54da8`，对应 Pro `7f434177b3c816bd602e65bcabb47a7d56f2e164`。
+上游 `4a65f1e7db7d5679ae86ec01ed91230117e65790`，对应 Pro `7f434177b3c816bd602e65bcabb47a7d56f2e164`。
 
 源码 `WebUiConstants.kt` 的协议版本为 **1**；上游 `openspec/specs/headless-management-api/spec.md` 写作 v4。Rust 跟随源码，不把规范文字当成实现版本。
 

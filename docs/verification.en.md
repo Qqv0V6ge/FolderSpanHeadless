@@ -1,6 +1,6 @@
 # Stage verification record
 
-This record retains historical results. See “JVM Headless synchronization” below and the capability matrix for the current baseline and verification scope.
+This record retains historical results. See “Switching hosts while signed in” below and the capability matrix for the current baseline and verification scope.
 
 Executed on the selected Linux development host `fedora`, directory `/home/webb/FolderSpanProjects/FolderSpanHeadlessRust`, x86_64, Cargo/Rust 1.88.0. The native application does not require Java at runtime.
 
@@ -449,3 +449,10 @@ Rust follows JVM in removing the old direct-invite version declaration and addin
 Standard Rust passed 135 tests under `cargo test --offline --locked --all-targets`, with eight ignored by default. Pro passed one test under `cargo test --offline --locked --features pro --test runtime`. All eight Python tests and strict OpenSpec validation passed. Clippy on Rust 1.94 passed with the existing `collapsible_if` and `manual_is_multiple_of` findings suppressed. Standard and Pro JS and Wasm each signed in from Chromium, opened the management WebSocket and requested the file roots. The matching Linux x64 release binaries passed the HTTP/WSS v1 probes with all four artifacts.
 
 Official room entry and cross-network transfer were not tested with a production account. The six-target acceptance results refer to the earlier baseline.
+
+
+## Switching hosts while signed in
+
+Built standard and Pro JS/Wasm locally on Fedora Linux x86_64 from Git archives of FolderSpan `4a65f1e7` and Pro `7f43417`. All four Web artifacts passed checksum verification, and the source hashes for all 148 host route and selector records matched the previous baseline. The preview builds used JDK 17, one Gradle worker, in-process Kotlin compilation, and disabled webpack minification.
+
+Ran `scripts/verify_webui_browser.cjs` against two isolated native FolderSpanHeadless hosts for each standard Web target. JS and Wasm each switched from signed-in A to B in one reload. Before signing in to B, the old A token returned HTTP 401 at A's protected endpoint. File operations, per-host browser state isolation, offline recovery, and session cleanup also passed. The same assertion caught the old JS build switching back to A.

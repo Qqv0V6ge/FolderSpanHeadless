@@ -1,6 +1,6 @@
 # 阶段验证记录
 
-本文按阶段保留历史记录。当前基线与复验范围见文末“同步 JVM Headless”及能力矩阵。
+本文按阶段保留历史记录。当前基线与复验范围见文末“已登录时切换宿主”及能力矩阵。
 
 本轮在 Linux 主力开发机 `fedora`、`/home/webb/FolderSpanProjects/FolderSpanHeadlessRust` 执行。宿主为 x86_64，Cargo/Rust 工具链为 1.88.0；单 Cargo 应用，运行时无需 Java。
 
@@ -451,3 +451,10 @@ Rust 跟随 JVM 移除了旧直连邀请版本声明，增加 Pro 官方网关�
 普通 Rust `cargo test --offline --locked --all-targets` 通过 135 项，8 项默认忽略。Pro `cargo test --offline --locked --features pro --test runtime` 通过 1 项。Python 测试通过 8 项，OpenSpec 严格验证通过。Clippy 在 Rust 1.94 下跳过已有的 `collapsible_if` 和 `manual_is_multiple_of` 两类告警后通过。普通及 Pro 的 JS、Wasm 均在 Chromium 完成登录、建立管理 WebSocket 并发起文件根目录请求，四套制品搭配对应 Linux x64 release 二进制通过 HTTP/WSS v1 探针。
 
 本轮未使用生产账号验证官方入房及跨网传输，六目标验收仍以此前记录为准。
+
+
+## 已登录时切换宿主
+
+本机 Fedora Linux x86_64 从 FolderSpan `4a65f1e7` 和 Pro `7f43417` 的 Git 归档构建普通版及 Pro 的 JS/Wasm。四套 Web 制品通过锁定摘要校验，148 条宿主路由和选择器的源文件摘要与上一版一致。构建使用 JDK 17、单 Gradle worker、进程内 Kotlin 编译和关闭 webpack 最小化的本地预览配置。
+
+用原生 FolderSpanHeadless 启动两个隔离宿主，分别对普通版 JS 和 Wasm 执行 `scripts/verify_webui_browser.cjs`。两次均从已登录的 A 重载一次进入 B。登录 B 前，用 A 之前的令牌请求 A 的受保护接口，两次均返回 HTTP 401。登录 B 后，文件操作、按宿主隔离的浏览器状态、离线恢复与会话资源清理通过。旧 JS 制品在同一断言下复现回到 A 的问题。

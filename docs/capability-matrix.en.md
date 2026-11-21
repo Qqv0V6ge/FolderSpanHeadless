@@ -1,6 +1,6 @@
 # Capability and acceptance matrix
 
-The current host baseline is standard upstream `ab581881` and Pro `7f43417`. The earlier dual-host protocol comparisons, six browser flow categories and six-target acceptance used standard upstream `860e821f` and Pro `84aefe76`. Windows arm64 execution was explicitly waived. Delivery uses 0.1.0 portable previews.
+The current host baseline is standard upstream `4a65f1e7` and Pro `7f43417`. The earlier dual-host protocol comparisons, six browser flow categories and six-target acceptance used standard upstream `860e821f` and Pro `84aefe76`. Windows arm64 execution was explicitly waived. Delivery uses 0.1.0 portable previews.
 
 See [routes.json](../compatibility/routes.json) for source locations/hashes, [verification.en.md](verification.en.md) for commands/devices/evidence, and [browser-acceptance.json](browser-acceptance.json) for browser results.
 

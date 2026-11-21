@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-The independent native Headless host for FolderSpan, paired with pinned Compose Web. The current baseline is FolderSpan `ab581881` and Pro `7f43417`. Delivery uses 0.1.0 portable preview packages. See the [capability matrix](docs/capability-matrix.en.md) and [verification record](docs/verification.en.md) for compatibility scope, current checks and historical platform results.
+The independent native Headless host for FolderSpan, paired with pinned Compose Web. The current baseline is FolderSpan `4a65f1e7` and Pro `7f43417`. Delivery uses 0.1.0 portable preview packages. See the [capability matrix](docs/capability-matrix.en.md) and [verification record](docs/verification.en.md) for compatibility scope, current checks and historical platform results.
 
 Implemented: management v1, same-port HTTP/HTTPS and WS/WSS, local files/permissions, NONE/Zstd, device discovery/TLS/direct files/FSAR/relay, sharing/MCP, outbound HTTP, FTP/FTPS, SFTP v3–v6, SMB 2/3, WebDAV, S3, NFS v3/v4.0 and HTTP directories. Existing Nextcloud, Seafile, Google Drive and Dropbox authorization/resumable/history/native-sharing/content-encryption contracts have controlled comparisons; official authorization retains the Pro distribution boundary.
 

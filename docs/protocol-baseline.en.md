@@ -1,6 +1,6 @@
 # Protocol baseline
 
-Upstream `ab581881cdea14404482a63c8bb06cb84bf54da8` with Pro `7f434177b3c816bd602e65bcabb47a7d56f2e164`.
+Upstream `4a65f1e7db7d5679ae86ec01ed91230117e65790` with Pro `7f434177b3c816bd602e65bcabb47a7d56f2e164`.
 
 The pinned `WebUiConstants.kt` implements **v1**; its OpenSpec management specification says v4. Rust follows the source version.
 

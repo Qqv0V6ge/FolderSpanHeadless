@@ -1,6 +1,6 @@
 # 能力与验收矩阵
 
-当前宿主基线为普通上游 `ab581881` 和 Pro `7f43417`。此前的双宿主协议对照、六类浏览器流程和六目标验收采用普通上游 `860e821f` 与 Pro `84aefe76`，Windows arm64 运行按用户确认豁免。交付使用 0.1.0 便携预览包。
+当前宿主基线为普通上游 `4a65f1e7` 和 Pro `7f43417`。此前的双宿主协议对照、六类浏览器流程和六目标验收采用普通上游 `860e821f` 与 Pro `84aefe76`，Windows arm64 运行按用户确认豁免。交付使用 0.1.0 便携预览包。
 
 逐路由、来源行号及固定源码摘要见 [routes.json](../compatibility/routes.json)，实际命令、设备和阶段证据见 [verification.md](verification.md)。浏览器结果见 [browser-acceptance.json](browser-acceptance.json)。
 
