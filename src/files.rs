@@ -395,13 +395,19 @@ impl FilePolicy {
                 self.check(root, session)?;
                 self.check(target, session)?;
                 let allowed = (|| -> Result<bool> {
-                    self.directory(root, session)?;
-                    let (_, _, absolute) = self.parent(target, session)?;
+                    let (dir, name, absolute) = self.parent(target, session)?;
                     let root = std::path::absolute(root)?;
                     if !within(&absolute, &root) {
                         return Ok(false);
                     }
-                    let (dir, name, _) = self.parent(target, session)?;
+                    if within(&root, &absolute)
+                        && dir
+                            .symlink_metadata(&name)
+                            .is_ok_and(|metadata| metadata.is_file() && !metadata.is_symlink())
+                    {
+                        return Ok(true);
+                    }
+                    self.directory(&root, session)?;
                     match dir.symlink_metadata(name) {
                         Ok(m) => Ok(!m.is_symlink()),
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

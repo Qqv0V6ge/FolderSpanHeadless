@@ -24,7 +24,8 @@ def memory(pid):
 
 def start(binary, data, web, environment, secret=None):
     before = time.perf_counter()
-    process = subprocess.Popen([str(binary), "--data-dir", str(data), "--web-root", str(web), "--port", "0"],
+    process = subprocess.Popen([str(binary), "--data-dir", str(data), "--web-root", str(web),
+                                "--bind-address", "127.0.0.1", "--port", "0"],
                                env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
     pending = b""
     deadline = time.monotonic() + 30
@@ -39,9 +40,9 @@ def start(binary, data, web, environment, secret=None):
             for line in pending.decode().splitlines():
                 if line.startswith("Web UI key (shown once): "):
                     secret = line.split(": ", 1)[1]
-                match = re.search(r"FolderSpanHeadless v1: http://localhost:(\d+)", line)
+                match = re.search(r"^FolderSpanHeadless v\d+: (http://127\.0\.0\.1:\d+) and ", line)
                 if match:
-                    return process, f"http://127.0.0.1:{match[1]}", secret, time.perf_counter() - before
+                    return process, match[1], secret, time.perf_counter() - before
         raise TimeoutError("Runtime did not become ready")
     except BaseException:
         stop(process)

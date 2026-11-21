@@ -1,7 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use folderspan_headless::{
     config::{Config, Credentials, DISPLAY_NAME, private_directory},
-    instance_lock::InstanceLock,
+    instance_lock::{InstanceLock, desktop_data_dir},
     server,
 };
 use tokio_util::sync::CancellationToken;
@@ -11,9 +11,9 @@ fn main() -> Result<()> {
     };
     private_directory(&config.data_dir)?;
     config.data_dir = folderspan_headless::config::canonical_path(&config.data_dir)?;
-    let jvm = server::jvm_data_dir()?;
-    std::fs::create_dir_all(&jvm)?;
-    let _jvm_lock = InstanceLock::acquire(&jvm.join("instance.lock"))?;
+    let desktop = desktop_data_dir()?;
+    std::fs::create_dir_all(&desktop)?;
+    let _desktop_lock = InstanceLock::acquire(&desktop.join("instance.lock"))?;
     let _own_lock = InstanceLock::acquire(&config.data_dir.join("instance.lock"))?;
     let (credentials, key) = Credentials::load(&config.data_dir, config.reset_key)?;
     if let Some(key) = key {
@@ -46,12 +46,22 @@ fn main() -> Result<()> {
             let _ = tokio::signal::ctrl_c().await;
             signal.cancel();
         });
-        let app = server::App::new(config.clone(), credentials)?;
-        let listener = folderspan_headless::listeners::bind_public(config.port)?;
+        let (address, port) = (config.bind_address, config.port);
+        let app = server::App::new(config, credentials)?;
+        let listener = match address {
+            Some(ip) => tokio::net::TcpListener::bind((ip, port))
+                .await
+                .with_context(|| format!("cannot bind Web UI to {ip}:{port}"))?,
+            None => folderspan_headless::listeners::bind_public(port)?,
+        };
+        let local_address = listener.local_addr()?;
+        let authority = match address {
+            Some(_) => local_address.to_string(),
+            None => format!("localhost:{}", local_address.port()),
+        };
         println!(
-            "{DISPLAY_NAME} v1: http://localhost:{} and https://localhost:{}",
-            listener.local_addr()?.port(),
-            listener.local_addr()?.port()
+            "{DISPLAY_NAME} v{}: http://{authority} and https://{authority}",
+            folderspan_headless::wire::VERSION,
         );
         server::serve(listener, app, cancel).await
     })

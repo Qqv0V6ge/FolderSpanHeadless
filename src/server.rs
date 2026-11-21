@@ -70,9 +70,9 @@ impl App {
             .collect::<Vec<_>>();
         let policy = SecurityPolicy::new(hosts, trusted)?;
         config.data_dir = crate::config::canonical_path(&config.data_dir)?;
-        let jvm = jvm_data_dir()?;
-        let jvm = crate::config::canonical_path(&jvm).unwrap_or(jvm);
-        let private = vec![config.data_dir.clone(), jvm];
+        let desktop = crate::instance_lock::desktop_data_dir()?;
+        let desktop = crate::config::canonical_path(&desktop).unwrap_or(desktop);
+        let private = vec![config.data_dir.clone(), desktop];
         let identity = crate::tls::Identity::load(&config.data_dir)?;
         let storage = crate::storage_accounts::Storage::load(&config.data_dir)?;
         Ok(Arc::new(Self {
@@ -256,20 +256,21 @@ impl App {
         .unwrap_or_else(Reply::from_error)
     }
     fn host_info(&self, s: &Session) -> serde_json::Value {
+        let mut sensitive_paths: Vec<_> = self.files.private.iter().map(|p| {
+            json!({"path":p,"sensitivity":"critical","category":"application_private_data","descendants":true})
+        }).collect();
+        // The browser selects the most specific rule. FilePolicy enforces the same session boundary.
+        sensitive_paths
+            .push(json!({"path":s.cache,"sensitivity":"none","category":"","descendants":true}));
         json!({"separator":std::path::MAIN_SEPARATOR_STR,"home":dirs::home_dir().unwrap_or_default(),
             "cache":s.cache,"app":std::env::current_dir().unwrap_or_default(),"roots":roots(),
             "interfaces":interfaces(),"fingerprint":self.identity.fingerprint,"publicKey":self.identity.public_key,"compressionCodecs":[0,1],
             "deviceCertificatePem":self.identity.certificate_pem,
             "officialSignalingGateway":if cfg!(feature = "pro"){crate::official_signaling::GATEWAY}else{""},
             "caseInsensitive":cfg!(any(windows,target_os="macos")),
-            "sensitivePaths":self.files.private.iter().map(|p|json!({"path":p,"sensitivity":"critical","category":"application_private_data","descendants":true})).collect::<Vec<_>>(),
+            "sensitivePaths":sensitive_paths,
             "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|crate::config::DISPLAY_NAME.to_owned())})
     }
-}
-pub fn jvm_data_dir() -> Result<PathBuf> {
-    Ok(dirs::data_dir()
-        .ok_or_else(|| anyhow::anyhow!("cannot locate JVM data directory"))?
-        .join("FolderSpan"))
 }
 pub fn router(app: Arc<App>) -> Router {
     Router::new()

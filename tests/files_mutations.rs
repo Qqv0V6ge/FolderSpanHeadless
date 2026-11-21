@@ -2,6 +2,41 @@ use folderspan_headless::{
     config::canonical_path, files::FilePolicy, reply::Reply, session::Session,
 };
 use serde_json::{Value, json};
+use std::path::Path;
+
+#[test]
+fn path_boundary_accepts_an_exact_file_root_without_following_links() {
+    let root = tempfile::tempdir_in(canonical_path(&std::env::temp_dir()).unwrap()).unwrap();
+    let session = Session::new(root.path()).unwrap();
+    let policy = FilePolicy { private: vec![] };
+    let inside_boundary = |root: &Path, target: &Path, allow_missing| {
+        let body = json!({"root":root,"path":target,"allowMissing":allow_missing});
+        let reply = policy
+            .handle(
+                "POST",
+                "/api/web-ui/platform/files/boundary",
+                &serde_json::to_vec(&body).unwrap(),
+                &session,
+            )
+            .unwrap();
+        serde_json::from_slice::<bool>(&reply.body).unwrap()
+    };
+    let file = root.path().join("shared.txt");
+    std::fs::write(&file, b"shared").unwrap();
+    let missing = root.path().join("missing.txt");
+    assert!(inside_boundary(&file, &file, false));
+    assert!(!inside_boundary(&file, &file.join("child"), true));
+    assert!(!inside_boundary(&file, &missing, true));
+    assert!(!inside_boundary(&missing, &missing, true));
+    assert!(inside_boundary(root.path(), &missing, true));
+    #[cfg(unix)]
+    {
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(!inside_boundary(&link, &link, false));
+        assert!(!inside_boundary(root.path(), &link, false));
+    }
+}
 
 #[test]
 fn file_and_directory_rename_move_are_handle_relative_and_never_replace() {

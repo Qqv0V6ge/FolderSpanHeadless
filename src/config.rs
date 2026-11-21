@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
+    net::IpAddr,
     path::{Path, PathBuf},
 };
 use subtle::ConstantTimeEq;
@@ -14,6 +15,7 @@ pub const DISPLAY_NAME: &str = "FolderSpanHeadless";
 pub struct Config {
     pub data_dir: PathBuf,
     pub web_root: PathBuf,
+    pub bind_address: Option<IpAddr>,
     pub port: u16,
     pub reset_key: bool,
 }
@@ -28,6 +30,7 @@ impl Config {
                 .parent()
                 .context("no executable directory")?
                 .join("web-ui"),
+            bind_address: None,
             port: 12043,
             reset_key: false,
         };
@@ -40,6 +43,14 @@ impl Config {
                 "--web-root" => {
                     c.web_root = PathBuf::from(args.next().context("--web-root requires a path")?)
                 }
+                "--bind-address" => {
+                    c.bind_address = Some(
+                        args.next()
+                            .context("--bind-address requires an IP address")?
+                            .parse()
+                            .context("invalid bind address")?,
+                    )
+                }
                 "--port" => {
                     c.port = args
                         .next()
@@ -50,7 +61,7 @@ impl Config {
                 "--reset-web-ui-key" => c.reset_key = true,
                 "--help" | "-h" => {
                     println!(
-                        "{DISPLAY_NAME}\n  --data-dir PATH\n  --web-root PATH\n  --port PORT (default: 12043)\n  --reset-web-ui-key"
+                        "{DISPLAY_NAME}\n  --data-dir PATH\n  --web-root PATH\n  --bind-address IP (default: all interfaces)\n  --port PORT (default: 12043)\n  --reset-web-ui-key"
                     );
                     return Ok(None);
                 }

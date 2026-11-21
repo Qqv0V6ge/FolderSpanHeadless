@@ -27,10 +27,12 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
     let config = Config {
         data_dir: data,
         web_root: web,
+        bind_address: None,
         port: 0,
         reset_key: false,
     };
     let app = App::new(config, credentials).unwrap();
+    let private_data_path = serde_json::to_value(&app.config.data_dir).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let stop = CancellationToken::new();
@@ -133,6 +135,22 @@ async fn http_https_websocket_files_and_logout_share_one_port() {
         .await
         .unwrap();
     let token = login["sessionToken"].as_str().unwrap();
+    let host = &login["host"];
+    let sensitive_paths = host["sensitivePaths"].as_array().unwrap();
+    assert!(sensitive_paths.iter().any(|rule| {
+        rule["path"] == private_data_path
+            && rule["sensitivity"] == "critical"
+            && rule["descendants"] == true
+    }));
+    assert_eq!(
+        sensitive_paths
+            .iter()
+            .filter(|rule| rule["sensitivity"] == "none")
+            .collect::<Vec<_>>(),
+        vec![
+            &json!({"path": host["cache"], "sensitivity":"none", "category":"", "descendants":true})
+        ]
+    );
     assert_eq!(login["host"]["fingerprint"].as_str().unwrap().len(), 64);
     assert!(login["host"].get("directInviteVersion").is_none());
     assert_eq!(

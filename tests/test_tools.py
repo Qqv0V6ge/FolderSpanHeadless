@@ -160,7 +160,9 @@ class ArtifactTests(unittest.TestCase):
             files = web_artifact.inventory(web)
             tree = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             (root / "upstream.lock.json").write_text(json.dumps(
-                {"upstreamCommit": "pinned", "web": {"js": {"treeSha256": tree}}}))
+                {"upstreamCommit": "pinned", "proCommit": "private",
+                 "web": {kind: {"treeSha256": tree} for kind in ("js", "wasm")},
+                 "proWeb": {"js": {"treeSha256": tree}}}))
             (web / web_artifact.MANIFEST).write_text(json.dumps(
                 {"upstreamCommit": "pinned", "protocolVersion": 1, "kind": "js", "files": files}))
             bundle = root / ".cache/third-party-licenses" / target
@@ -179,12 +181,27 @@ class ArtifactTests(unittest.TestCase):
             os.utime(root / "LICENSE", (0, 0))
             with patch.object(portable, "ROOT", root):
                 output = portable.package(target, binary, web, root / "dist")
+                manifest = json.loads((web / web_artifact.MANIFEST).read_text())
+                (web / web_artifact.MANIFEST).write_text(json.dumps({**manifest, "kind": "wasm"}))
+                wasm_output = portable.package(target, binary, web, root / "dist")
+                empty_output = portable.package(target, binary, None, root / "dist")
+                (web / web_artifact.MANIFEST).write_text(json.dumps(
+                    {**manifest, "edition": "pro", "proCommit": "private"}))
+                with self.assertRaisesRegex(ValueError, "require standard Web"):
+                    portable.package(target, binary, web, root / "dist")
             prefix = "FolderSpanHeadless-0.1.0-windows-x64-preview/"
             with zipfile.ZipFile(output) as archive:
                 self.assertEqual(archive.read(prefix + "LICENSE"), b"fixture LICENSE")
                 self.assertEqual(archive.getinfo(prefix + "LICENSE").date_time[0], 1980)
                 sums = archive.read(prefix + "SHA256SUMS").decode()
                 self.assertIn(hashlib.sha256(b"fixture LICENSE").hexdigest() + "  LICENSE", sums)
+            with zipfile.ZipFile(wasm_output) as archive:
+                self.assertIn("FolderSpanHeadless-0.1.0-windows-x64-wasm-preview/web-ui/index.html",
+                              archive.namelist())
+            with zipfile.ZipFile(empty_output) as archive:
+                self.assertIn("FolderSpanHeadless-0.1.0-windows-x64-none-preview/folderspan-headless.exe",
+                              archive.namelist())
+                self.assertFalse(any("/web-ui/" in path for path in archive.namelist()))
 
     def test_binary_target_must_match(self):
         with tempfile.TemporaryDirectory() as temp:

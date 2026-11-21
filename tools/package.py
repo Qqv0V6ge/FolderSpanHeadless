@@ -1,4 +1,4 @@
-"""Build a preview portable archive from a native binary and a verified JS Web artifact."""
+"""Build a portable preview with a verified standard Web artifact or no bundled Web UI."""
 import argparse
 import hashlib
 import json
@@ -50,21 +50,24 @@ def verify_licenses(directory, target, cargo_lock):
 
 def package(target, binary, web, destination):
     validate_binary(binary, target)
-    lock = json.loads((ROOT / "upstream.lock.json").read_text())
-    artifact = verify(web, lock)
-    if artifact.get("edition", "standard") != "standard":
-        raise ValueError("Portable previews require standard Web; Pro uses an external directory")
-    if artifact["kind"] != "js":
-        raise ValueError("Default portable distributions require JS Web; Wasm uses an external directory")
+    web_kind = "none"
+    if web is not None:
+        lock = json.loads((ROOT / "upstream.lock.json").read_text())
+        artifact = verify(web, lock)
+        if artifact.get("edition", "standard") != "standard":
+            raise ValueError("Portable previews require standard Web; Pro uses an external directory")
+        web_kind = artifact["kind"]
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
-    name = f"FolderSpanHeadless-{version}-{TARGETS[target][0]}-preview"
+    web_suffix = "" if web_kind == "js" else f"-{web_kind}"
+    name = f"FolderSpanHeadless-{version}-{TARGETS[target][0]}{web_suffix}-preview"
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp) / name
         stage.mkdir()
         executable = "folderspan-headless" + (".exe" if "windows" in target else "")
         shutil.copy2(binary, stage / executable)
-        shutil.copytree(web, stage / "web-ui")
+        if web is not None:
+            shutil.copytree(web, stage / "web-ui")
         for file in ("LICENSE", "NOTICE", "README.md", "README.en.md", "Cargo.lock", "upstream.lock.json"):
             shutil.copy2(ROOT / file, stage / file)
         shutil.copytree(ROOT / "docs", stage / "docs")
@@ -97,9 +100,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--target", required=True, choices=TARGETS)
     p.add_argument("--binary", type=Path)
-    p.add_argument("--web-root", type=Path, default=ROOT / "web-ui")
+    web_options = p.add_mutually_exclusive_group()
+    web_options.add_argument("--web-root", type=Path, default=ROOT / "web-ui",
+                             help="verified standard JS or Wasm Web artifact")
+    web_options.add_argument("--no-web-ui", action="store_true", help="omit bundled Web assets")
     p.add_argument("--output", type=Path, default=ROOT / "dist")
     a = p.parse_args()
     suffix = ".exe" if "windows" in a.target else ""
     binary = a.binary or ROOT / "target" / a.target / "release" / ("folderspan-headless" + suffix)
-    print(package(a.target, binary, a.web_root, a.output))
+    print(package(a.target, binary, None if a.no_web_ui else a.web_root, a.output))

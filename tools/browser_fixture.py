@@ -1,4 +1,5 @@
 """Private, synthetic browser acceptance hosts. Stop with SIGTERM or the private stop file."""
+import argparse
 import contextlib
 import json
 import os
@@ -6,12 +7,11 @@ from pathlib import Path
 import signal
 import tempfile
 import threading
-from types import SimpleNamespace
 import urllib.parse
 
-from benchmark_hosts import host
 from nextcloud_peer import peer
 from smoke import start, stop
+from web_artifact import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 INFO = ROOT / ".cache/browser-fixture.json"
@@ -40,8 +40,14 @@ def login_ui(handler, parsed, body, state, base, *_):
     return True
 
 
-def main():
+def main(binary, js_web, wasm_web):
     assert not INFO.exists(), "An earlier browser fixture must be stopped first"
+    lock = json.loads((ROOT / "upstream.lock.json").read_text())
+    distributions = (("js", js_web), ("wasm", wasm_web))
+    for kind, web in distributions:
+        if verify(web, lock)["kind"] != kind:
+            raise ValueError(f"Expected a pinned {kind} Web artifact")
+    INFO.parent.mkdir(exist_ok=True)
     stopped = threading.Event()
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: stopped.set())
@@ -60,18 +66,15 @@ def main():
         info = {"pid": os.getpid(), "root": str(root), "files": str(files),
                 "nextcloud": nextcloud + "/nc", "nextcloudControl": nextcloud + "/control",
                 "stopFile": str(root / "stop")}
-        for kind, web in (("js", ROOT / "web-ui"), ("wasm", ROOT / ".cache/web-ui-wasm-860e821f")):
+        for kind, web in distributions:
             data = root / kind
             data.mkdir()
-            environment = {**os.environ, "XDG_DATA_HOME": str(data / "xdg")}
-            process, base, secret, _ = start(ROOT / "target/release/folderspan-headless",
-                                             data / "data", web, environment)
+            home = data / "home"
+            home.mkdir()
+            environment = {**os.environ, "HOME": str(home), "XDG_DATA_HOME": str(data / "xdg")}
+            process, base, secret, _ = start(binary, data / "data", web, environment)
             stack.callback(stop, process)
             info[kind] = {"base": base, "secret": secret}
-        args = SimpleNamespace(web_root=ROOT / "web-ui",
-                               jvm_distribution=ROOT / ".cache/upstream/app/headlessRuntime/build/compose/binaries/main/app/FolderSpan-Runtime")
-        _, secret, _ = stack.enter_context(host("jvm", root / "jvm", args))
-        info["jvm"] = {"base": "http://127.0.0.1:12043", "secret": secret}
         descriptor = os.open(INFO, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w") as stream:
             json.dump(info, stream)
@@ -84,4 +87,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/folderspan-headless")
+    parser.add_argument("--js-web", type=Path, required=True)
+    parser.add_argument("--wasm-web", type=Path, required=True)
+    args = parser.parse_args()
+    main(args.binary, args.js_web, args.wasm_web)

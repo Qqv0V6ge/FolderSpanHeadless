@@ -1,8 +1,15 @@
 use anyhow::{Context, Result};
 use std::{
     fs::{File, OpenOptions},
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+pub fn desktop_data_dir() -> Result<PathBuf> {
+    Ok(dirs::data_dir()
+        .context("cannot locate FolderSpan Desktop data directory")?
+        .join("FolderSpan"))
+}
+
 pub struct InstanceLock {
     _file: File,
 }
