@@ -4,3 +4,5 @@
 /web-ui/
 *.log
 __pycache__/
+*.rs.bk
+.env*

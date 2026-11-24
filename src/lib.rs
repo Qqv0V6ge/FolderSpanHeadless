@@ -12,6 +12,8 @@ pub use network::{
     tls, tls_client,
 };
 pub use runtime::{access, config, instance_lock};
+#[cfg(target_os = "linux")]
+pub use storage::protected_copy::run as run_protected_copy;
 pub use storage::{
     accounts as storage_accounts, archive, content_crypto, content_history, files,
     remote::{cloud, ftp, http_directory, nextcloud, nfs, s3, seafile, sftp, smb, webdav},
