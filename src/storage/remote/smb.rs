@@ -4,10 +4,6 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-#[cfg(target_os = "linux")]
-use sha2::{Digest, Sha256};
-#[cfg(target_os = "linux")]
-use smb2::msg::close::SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB;
 use smb2::{
     Frame, Session, Tree,
     client::connection::Connection,
@@ -35,8 +31,6 @@ use std::{
     },
     time::Duration,
 };
-#[cfg(target_os = "linux")]
-use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use zeroize::Zeroize;
 
@@ -90,26 +84,6 @@ fn authority() -> anyhow::Error {
     )
     .into()
 }
-
-#[cfg(target_os = "linux")]
-#[derive(Debug)]
-pub(crate) enum ProtectedSourceError {
-    UnsafePath,
-    SharingConflict,
-}
-
-#[cfg(target_os = "linux")]
-impl std::fmt::Display for ProtectedSourceError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::UnsafePath => "remote reparse point or unsafe parent",
-            Self::SharingConflict => "remote handle prevents a stable read",
-        })
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl std::error::Error for ProtectedSourceError {}
 fn success(frame: &Frame) -> Result<()> {
     if frame.header.status.0 == STOPPED_ON_SYMLINK {
         return Err(authority());
@@ -136,12 +110,7 @@ fn normalize(path: &str) -> Result<String> {
 fn timestamp(ticks: u64) -> i64 {
     ((ticks as i128 - 116_444_736_000_000_000) / 10_000) as i64
 }
-fn directory_entries(
-    bytes: &[u8],
-    base: &str,
-    separator: &str,
-    protected: bool,
-) -> Result<Vec<Entry>> {
+fn directory_entries(bytes: &[u8], base: &str, separator: &str) -> Result<Vec<Entry>> {
     let mut entries = vec![];
     let mut offset = 0usize;
     while offset < bytes.len() {
@@ -164,7 +133,7 @@ fn directory_entries(
                 .collect::<Vec<_>>(),
         )
         .map_err(|_| PlatformFailure)?;
-        if safe_segment(&name) || (protected && !matches!(name.as_str(), "." | "..")) {
+        if safe_segment(&name) {
             let attributes = u32_at(56);
             let directory = attributes & DIRECTORY != 0;
             let date = timestamp(u64_at(24));
@@ -222,17 +191,6 @@ impl Share {
         disposition: CreateDisposition,
         options: u32,
     ) -> Result<Frame> {
-        self.raw_open_with_share(path, access, disposition, options, ShareAccess(7))
-            .await
-    }
-    async fn raw_open_with_share(
-        &self,
-        path: &str,
-        access: u32,
-        disposition: CreateDisposition,
-        options: u32,
-        share_access: ShareAccess,
-    ) -> Result<Frame> {
         self.frame(
             Command::Create,
             &CreateRequest {
@@ -240,7 +198,7 @@ impl Share {
                 impersonation_level: ImpersonationLevel::Impersonation,
                 desired_access: FileAccessMask::new(access),
                 file_attributes: if options & 1 != 0 { DIRECTORY } else { 0 },
-                share_access,
+                share_access: ShareAccess(7),
                 create_disposition: disposition,
                 create_options: options | OPEN_REPARSE,
                 name: path.into(),
@@ -250,53 +208,18 @@ impl Share {
         .await
     }
     async fn close(&self, id: FileId) -> Result<()> {
-        self.close_with_flags(id, 0).await?;
-        Ok(())
-    }
-    async fn close_with_flags(&self, id: FileId, flags: u16) -> Result<CloseResponse> {
-        decode(
+        let _: CloseResponse = decode(
             &self
-                .frame(Command::Close, &CloseRequest { flags, file_id: id })
+                .frame(
+                    Command::Close,
+                    &CloseRequest {
+                        flags: 0,
+                        file_id: id,
+                    },
+                )
                 .await?,
-        )
-    }
-    fn read_limit(&self) -> Result<u32> {
-        let max = self
-            .guard
-            .0
-            .params()
-            .context(PlatformFailure)?
-            .max_read_size
-            .min(64 * 1024);
-        ensure!(max > 0, PlatformFailure);
-        Ok(max)
-    }
-    async fn read_at(&self, id: FileId, offset: u64, max: u32) -> Result<Option<Vec<u8>>> {
-        let frame = self
-            .frame(
-                Command::Read,
-                &ReadRequest {
-                    padding: 0,
-                    flags: 0,
-                    length: max,
-                    offset,
-                    file_id: id,
-                    minimum_count: 1,
-                    channel: 0,
-                    remaining_bytes: 0,
-                    read_channel_info: vec![],
-                },
-            )
-            .await?;
-        if frame.header.status == NtStatus::END_OF_FILE {
-            return Ok(None);
-        }
-        let response: ReadResponse = decode(&frame)?;
-        ensure!(
-            !response.data.is_empty() && response.data.len() <= max as usize,
-            PlatformFailure
-        );
-        Ok(Some(response.data))
+        )?;
+        Ok(())
     }
     async fn checked(&self, path: &str, missing_leaf: bool) -> Result<()> {
         let parts = if path.is_empty() {
@@ -340,16 +263,6 @@ impl Share {
         let opened = self
             .open(path, READ, CreateDisposition::FileOpen, 1, false)
             .await?;
-        self.list_opened(opened.file_id, display, separator, false)
-            .await
-    }
-    async fn list_opened(
-        &self,
-        file_id: FileId,
-        display: &str,
-        separator: &str,
-        protected: bool,
-    ) -> Result<Vec<Entry>> {
         let mut entries = vec![];
         let mut total = 0usize;
         let mut restart = true;
@@ -365,7 +278,7 @@ impl Share {
                             0
                         }),
                         file_index: 0,
-                        file_id,
+                        file_id: opened.file_id,
                         output_buffer_length: 64 * 1024,
                         file_name: "*".into(),
                     },
@@ -388,7 +301,6 @@ impl Share {
                 &response.output_buffer,
                 display,
                 separator,
-                protected,
             )?);
             ensure!(
                 entries.len() <= 100_000,
@@ -396,47 +308,8 @@ impl Share {
             );
             restart = false;
         }
-        self.close(file_id).await?;
+        self.close(opened.file_id).await?;
         Ok(entries)
-    }
-
-    #[cfg(target_os = "linux")]
-    async fn open_protected(&self, path: &str, directory: bool) -> Result<CreateResponse> {
-        let components: Vec<_> = if path.is_empty() {
-            vec![]
-        } else {
-            path.split('\\').collect()
-        };
-        // Keep each parent open without delete sharing until the connection closes.
-        for depth in 0..=components.len() {
-            let leaf = depth == components.len();
-            let is_dir = !leaf || directory;
-            let frame = self
-                .raw_open_with_share(
-                    &components[..depth].join("\\"),
-                    if leaf { READ } else { ATTRIBUTES },
-                    CreateDisposition::FileOpen,
-                    if is_dir { 1 } else { 0x40 },
-                    ShareAccess(1),
-                )
-                .await?;
-            if frame.header.status == NtStatus::SHARING_VIOLATION {
-                return Err(ProtectedSourceError::SharingConflict.into());
-            }
-            if frame.header.status.0 == STOPPED_ON_SYMLINK {
-                return Err(ProtectedSourceError::UnsafePath.into());
-            }
-            let info: CreateResponse = decode(&frame)?;
-            ensure!(
-                info.file_attributes & REPARSE == 0
-                    && (info.file_attributes & DIRECTORY != 0) == is_dir,
-                ProtectedSourceError::UnsafePath
-            );
-            if leaf {
-                return Ok(info);
-            }
-        }
-        unreachable!("the root is always checked")
     }
     async fn set_info(&self, file_id: FileId, class: u8, buffer: Vec<u8>) -> Result<()> {
         let _: SetInfoResponse = decode(
@@ -566,75 +439,49 @@ impl Smb {
             .open(&path, READ, CreateDisposition::FileOpen, 0x40, false)
             .await?;
         let mut offset = 0u64;
-        let max = share.read_limit()?;
-        while let Some(data) = share.read_at(opened.file_id, offset, max).await? {
+        let max = share
+            .guard
+            .0
+            .params()
+            .context(PlatformFailure)?
+            .max_read_size
+            .min(64 * 1024);
+        ensure!(max > 0, PlatformFailure);
+        loop {
+            let frame = share
+                .frame(
+                    Command::Read,
+                    &ReadRequest {
+                        padding: 0,
+                        flags: 0,
+                        length: max,
+                        offset,
+                        file_id: opened.file_id,
+                        minimum_count: 1,
+                        channel: 0,
+                        remaining_bytes: 0,
+                        read_channel_info: vec![],
+                    },
+                )
+                .await?;
+            if frame.header.status == NtStatus::END_OF_FILE {
+                break;
+            }
+            let response: ReadResponse = decode(&frame)?;
+            ensure!(
+                !response.data.is_empty() && response.data.len() <= max as usize,
+                PlatformFailure
+            );
             offset = offset
-                .checked_add(data.len() as u64)
+                .checked_add(response.data.len() as u64)
                 .context(PlatformFailure)?;
             output
-                .send(Ok((data, size.max(0))))
+                .send(Ok((response.data, size.max(0))))
                 .await
                 .map_err(|_| PlatformFailure)?;
         }
         share.close(opened.file_id).await
     }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) async fn list_protected_source(&self, path: &str) -> Result<Vec<Entry>> {
-        let normalized = normalize(path)?;
-        let share = self.connect().await?;
-        let opened = share.open_protected(&normalized, true).await?;
-        share
-            .list_opened(opened.file_id, path, &self.separator, true)
-            .await
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) async fn copy_protected_source(
-        &self,
-        path: &str,
-        output: &mut tokio::fs::File,
-    ) -> Result<(u64, [u8; 32])> {
-        let path = normalize(path)?;
-        ensure!(!path.is_empty(), "SMB source requires a file");
-        let share = self.connect().await?;
-        let opened = share.open_protected(&path, false).await?;
-        let result = async {
-            let max = u64::from(share.read_limit()?);
-            let mut offset = 0;
-            let mut hash = Sha256::new();
-            while offset < opened.end_of_file {
-                let length = (opened.end_of_file - offset).min(max) as u32;
-                let chunk = share
-                    .read_at(opened.file_id, offset, length)
-                    .await?
-                    .context("SMB file ended before its opened length")?;
-                output.write_all(&chunk).await?;
-                hash.update(&chunk);
-                offset += chunk.len() as u64;
-            }
-            output.flush().await?;
-            Ok::<_, anyhow::Error>((offset, hash.finalize().into()))
-        }
-        .await;
-        let closed = share
-            .close_with_flags(opened.file_id, SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB)
-            .await;
-        let version = result?;
-        let closed = closed?;
-        ensure!(
-            closed.flags & SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB != 0
-                && closed.file_attributes == opened.file_attributes
-                && opened.last_write_time.0 != 0
-                && opened.change_time.0 != 0
-                && closed.end_of_file == opened.end_of_file
-                && closed.last_write_time == opened.last_write_time
-                && closed.change_time == opened.change_time,
-            "SMB source version could not be confirmed"
-        );
-        Ok(version)
-    }
-
     pub async fn upload(
         &self,
         path: &str,
@@ -854,16 +701,16 @@ mod tests {
         record[56..60].copy_from_slice(&(2 | REPARSE).to_le_bytes());
         record[60..64].copy_from_slice(&(name.len() as u32).to_le_bytes());
         record.extend(name);
-        let parsed = directory_entries(&record, "/", "/", false).unwrap();
+        let parsed = directory_entries(&record, "/", "/").unwrap();
         assert_eq!(parsed[0].name, "中文 ?%.txt ");
         assert_eq!(parsed[0].updated_date, 1577836800000);
         assert!(parsed[0].is_hidden && parsed[0].is_symbolic_link);
         assert_eq!(parsed[0].size, 5);
         record[0..4].copy_from_slice(&4u32.to_le_bytes());
-        assert!(directory_entries(&record, "/", "/", false).is_err());
+        assert!(directory_entries(&record, "/", "/").is_err());
         record[0..4].copy_from_slice(&0u32.to_le_bytes());
         record.pop();
-        assert!(directory_entries(&record, "/", "/", false).is_err());
+        assert!(directory_entries(&record, "/", "/").is_err());
     }
     #[tokio::test]
     async fn smb_reparse_parents_fail_before_the_leaf_and_cancel_wakes_waiters() {

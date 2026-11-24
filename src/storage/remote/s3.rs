@@ -25,7 +25,6 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use zeroize::Zeroize;
 
-const MULTIPART_THRESHOLD: u64 = 16 * 1024 * 1024;
 const XML_LIMIT: usize = 8 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 500_000;
 const NAME_BYTES_LIMIT: usize = 64 * 1024 * 1024;
@@ -70,33 +69,6 @@ pub struct S3 {
     credentials: Arc<Credentials>,
     client: Client,
 }
-#[derive(Clone, Copy)]
-enum Purpose<'a> {
-    Normal,
-    Copy(&'a str),
-    CreateOnly,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommitOutcome {
-    Submitted,
-    Rejected,
-    Unknown,
-}
-
-pub(crate) enum UploadEvent<'a> {
-    Opened(#[cfg_attr(not(target_os = "linux"), allow(dead_code))] &'a str),
-    BeforeCommit,
-}
-type Checkpoint<'a> = dyn FnMut(UploadEvent<'_>) -> Result<()> + Send + 'a;
-
-#[cfg(target_os = "linux")]
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ObjectDigest {
-    pub size: u64,
-    pub sha256: [u8; 32],
-}
-
 struct Page {
     prefixes: Vec<String>,
     objects: Vec<Object>,
@@ -132,9 +104,9 @@ fn signed_headers(
     host: &str,
     auth: &Credentials,
     date: &str,
-    purpose: Purpose<'_>,
+    copy: Option<&str>,
 ) -> Result<HeaderMap> {
-    let hash = if matches!(purpose, Purpose::Copy(_)) {
+    let hash = if copy.is_some() {
         EMPTY_HASH
     } else {
         "UNSIGNED-PAYLOAD"
@@ -148,14 +120,8 @@ fn signed_headers(
     if !token.is_empty() {
         fields.insert("x-amz-security-token", token.into());
     }
-    match purpose {
-        Purpose::Normal => {}
-        Purpose::Copy(copy) => {
-            fields.insert("x-amz-copy-source", copy.into());
-        }
-        Purpose::CreateOnly => {
-            fields.insert("if-none-match", "*".into());
-        }
+    if let Some(copy) = copy {
+        fields.insert("x-amz-copy-source", copy.into());
     }
     let names = fields.keys().copied().collect::<Vec<_>>().join(";");
     let canonical_headers = fields
@@ -269,9 +235,6 @@ fn parse_page(xml: &str) -> Result<Page> {
 }
 async fn xml(response: Response) -> Result<String> {
     ensure!(response.status().is_success(), PlatformFailure);
-    response_xml(response).await
-}
-async fn response_xml(response: Response) -> Result<String> {
     let mut stream = response.bytes_stream();
     let mut bytes = vec![];
     while let Some(chunk) = stream.next().await {
@@ -346,12 +309,6 @@ impl S3 {
         copy.client = client()?;
         Ok(copy)
     }
-    #[cfg(target_os = "linux")]
-    pub(crate) fn with_protected_ca(mut self, pem: &[u8]) -> Result<Self> {
-        self.client =
-            super::http_directory::client_with_ca(Some(reqwest::Certificate::from_pem(pem)?))?;
-        Ok(self)
-    }
     fn key(&self, path: &str, trailing: bool) -> Result<String> {
         let path = path.trim().replace(&self.separator, "/");
         let key = path.strip_prefix('/').unwrap_or(&path).trim();
@@ -369,21 +326,6 @@ impl S3 {
         key: Option<&str>,
         query: &[(&str, &str)],
         copy: Option<&str>,
-    ) -> Result<reqwest::RequestBuilder> {
-        self.request_with_purpose(
-            method,
-            key,
-            query,
-            copy.map_or(Purpose::Normal, Purpose::Copy),
-        )
-    }
-
-    fn request_with_purpose(
-        &self,
-        method: Method,
-        key: Option<&str>,
-        query: &[(&str, &str)],
-        purpose: Purpose<'_>,
     ) -> Result<reqwest::RequestBuilder> {
         let settings = &self.credentials.settings;
         let bucket = settings.bucket.trim();
@@ -445,7 +387,7 @@ impl S3 {
             host,
             &self.credentials,
             &Utc::now().format("%Y%m%dT%H%M%SZ").to_string(),
-            purpose,
+            copy,
         )?;
         Ok(self.client.request(method, url).headers(headers))
     }
@@ -805,112 +747,8 @@ impl S3 {
     ) -> Result<bool> {
         ensure!(size >= 0, PlatformFailure);
         let key = self.key(path, false)?;
-        Ok(self
-            .upload_object(&key, size as u64, input, consumed, cancel, None)
-            .await?
-            == CommitOutcome::Submitted)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn check_protected_key(&self, key: &str) -> Result<()> {
-        ensure!(
-            !key.is_empty()
-                && key.len() <= 1024
-                && self.key(key, false)? == key
-                && !key.chars().any(char::is_control),
-            "invalid protected S3 key"
-        );
-        Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) async fn protected_digest(&self, key: &str) -> Result<Option<ObjectDigest>> {
-        self.check_protected_key(key)?;
-        let response = self
-            .request(Method::GET, Some(key), &[], None)?
-            .header(header::ACCEPT_ENCODING, "identity")
-            .send()
-            .await
-            .map_err(|_| PlatformFailure)?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            let text = response_xml(response).await?;
-            let doc = document(&text)?;
-            let root = doc.root_element();
-            ensure!(
-                root.tag_name().name() == "Error" && tag(root, "Code") == Some("NoSuchKey"),
-                PlatformFailure
-            );
-            return Ok(None);
-        }
-        ensure!(
-            response.status() == reqwest::StatusCode::OK,
-            PlatformFailure
-        );
-        let expected = response.content_length().context(PlatformFailure)?;
-        let mut stream = response.bytes_stream();
-        let mut size = 0u64;
-        let mut digest = Sha256::new();
-        while let Some(part) = stream.next().await {
-            let part = part.map_err(|_| PlatformFailure)?;
-            size = size
-                .checked_add(part.len() as u64)
-                .context(PlatformFailure)?;
-            ensure!(size <= expected, PlatformFailure);
-            digest.update(part);
-        }
-        ensure!(size == expected, PlatformFailure);
-        Ok(Some(ObjectDigest {
-            size,
-            sha256: digest.finalize().into(),
-        }))
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) async fn abort_protected_upload(&self, key: &str, id: &str) -> Result<()> {
-        self.check_protected_key(key)?;
-        let response = tokio::time::timeout(
-            Duration::from_secs(10),
-            self.send(Method::DELETE, Some(key), &[("uploadId", id)]),
-        )
-        .await??;
-        ensure!(
-            response.status().is_success() || response.status() == reqwest::StatusCode::NOT_FOUND,
-            PlatformFailure
-        );
-        Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) async fn upload_protected(
-        &self,
-        key: &str,
-        size: u64,
-        input: mpsc::Receiver<Vec<u8>>,
-        cancel: &CancellationToken,
-        checkpoint: &mut Checkpoint<'_>,
-    ) -> Result<CommitOutcome> {
-        self.check_protected_key(key)?;
-        self.upload_object(
-            key,
-            size,
-            input,
-            Arc::new(AtomicU64::new(0)),
-            cancel,
-            Some(checkpoint),
-        )
-        .await
-    }
-
-    async fn upload_object(
-        &self,
-        key: &str,
-        size: u64,
-        input: mpsc::Receiver<Vec<u8>>,
-        consumed: Arc<AtomicU64>,
-        cancel: &CancellationToken,
-        mut checkpoint: Option<&mut Checkpoint<'_>>,
-    ) -> Result<CommitOutcome> {
         ensure!(!key.is_empty(), "S3 object required");
+        let size = size as u64;
         let reader = Arc::new(Mutex::new(UploadReader {
             input,
             pending: vec![],
@@ -919,109 +757,68 @@ impl S3 {
             consumed,
         }));
         let mut upload_id = None;
-        let mut commit_attempted = false;
         let result = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(ResourceUnavailable("network transfer closed").into()),
             result = async {
-                let purpose = if checkpoint.is_some() {
-                    Purpose::CreateOnly
+                self.markers(&key,false).await?;
+                if size < 16*1024*1024 {
+                    self.upload_part(&key,size,&[],reader.clone()).await?;
                 } else {
-                    self.markers(key, false).await?;
-                    Purpose::Normal
-                };
-                if size < MULTIPART_THRESHOLD {
-                    if let Some(checkpoint) = &mut checkpoint {
-                        checkpoint(UploadEvent::BeforeCommit)?;
-                        commit_attempted = true;
+                    let text = xml(self.request(Method::POST,Some(&key),&[("uploads","")],None)?.body(Vec::new()).send().await.map_err(|_| PlatformFailure)?).await?;
+                    let id = {
+                        let doc = document(&text)?;
+                        ensure!(doc.root_element().tag_name().name() == "InitiateMultipartUploadResult",PlatformFailure);
+                        tag(doc.root_element(),"UploadId").filter(|s| !s.is_empty() && s.len() <= 64*1024).context(PlatformFailure)?.to_owned()
+                    };
+                    upload_id = Some(id.clone());
+                    let part_size = (8*1024*1024u64).max(size.div_ceil(10_000));
+                    let mut parts = String::from("<CompleteMultipartUpload>");
+                    let mut offset = 0;
+                    let mut part = 1;
+                    while offset < size {
+                        let length = part_size.min(size-offset);
+                        let number = part.to_string();
+                        let etag = self.upload_part(&key,length,&[("uploadId",&id),("partNumber",&number)],reader.clone()).await?;
+                        ensure!(!etag.is_empty(),PlatformFailure);
+                        parts.push_str(&format!("<Part><PartNumber>{part}</PartNumber><ETag>&quot;{}&quot;</ETag></Part>",escape(&etag)));
+                        ensure!(parts.len() <= XML_LIMIT, PlatformFailure);
+                        offset += length; part += 1;
                     }
-                    let response = self.upload_part(key, size, &[], reader.clone(), purpose).await?;
-                    if matches!(purpose, Purpose::CreateOnly) && !response.status().is_success() {
-                        ensure!(rejected_commit(response).await, PlatformFailure);
-                        return Ok(CommitOutcome::Rejected);
-                    }
-                    ensure!(response.status().is_success(), PlatformFailure);
                     reader.lock().await.finish(size).await?;
-                    return Ok(CommitOutcome::Submitted);
-                }
-
-                let text = xml(self.request(Method::POST, Some(key), &[("uploads", "")], None)?
-                    .body(Vec::new()).send().await.map_err(|_| PlatformFailure)?).await?;
-                let id = {
+                    parts.push_str("</CompleteMultipartUpload>");
+                    let text = xml(self.request(Method::POST,Some(&key),&[("uploadId",&id)],None)?
+                        .header(header::CONTENT_TYPE,"application/xml").body(parts).send().await.map_err(|_| PlatformFailure)?).await?;
                     let doc = document(&text)?;
-                    ensure!(doc.root_element().tag_name().name() == "InitiateMultipartUploadResult", PlatformFailure);
-                    tag(doc.root_element(), "UploadId")
-                        .filter(|s| !s.is_empty() && s.len() <= 64 * 1024)
-                        .context(PlatformFailure)?.to_owned()
-                };
-                upload_id = Some(id.clone());
-                if let Some(checkpoint) = &mut checkpoint {
-                    checkpoint(UploadEvent::Opened(&id))?;
-                }
-                let part_size = (8 * 1024 * 1024u64).max(size.div_ceil(10_000));
-                let mut parts = String::from("<CompleteMultipartUpload>");
-                let mut offset = 0;
-                let mut part = 1;
-                while offset < size {
-                    let length = part_size.min(size - offset);
-                    let number = part.to_string();
-                    let response = self.upload_part(key, length, &[("uploadId", &id), ("partNumber", &number)], reader.clone(), Purpose::Normal).await?;
-                    ensure!(response.status().is_success(), PlatformFailure);
-                    let etag = response.headers().get(header::ETAG).and_then(|value| value.to_str().ok())
-                        .unwrap_or("").trim().trim_matches('"');
-                    ensure!(!etag.is_empty(), PlatformFailure);
-                    parts.push_str(&format!("<Part><PartNumber>{part}</PartNumber><ETag>&quot;{}&quot;</ETag></Part>", escape(etag)));
-                    ensure!(parts.len() <= XML_LIMIT, PlatformFailure);
-                    offset += length;
-                    part += 1;
+                    // S3 can embed an error after sending HTTP 200; never report that as committed.
+                    ensure!(doc.root_element().tag_name().name() == "CompleteMultipartUploadResult"
+                        && tag(doc.root_element(),"ETag").is_some_and(|s| !s.is_empty())
+                        && !doc.descendants().any(|n| n.is_element() && n.tag_name().name() == "Error"),PlatformFailure);
+                    return Ok(true);
                 }
                 reader.lock().await.finish(size).await?;
-                parts.push_str("</CompleteMultipartUpload>");
-                if let Some(checkpoint) = &mut checkpoint {
-                    checkpoint(UploadEvent::BeforeCommit)?;
-                    commit_attempted = true;
-                }
-                let response = self.request_with_purpose(Method::POST, Some(key), &[("uploadId", &id)], purpose)?
-                    .header(header::CONTENT_TYPE, "application/xml")
-                    .body(parts).send().await.map_err(|_| PlatformFailure)?;
-                if matches!(purpose, Purpose::CreateOnly) && !response.status().is_success() {
-                    ensure!(rejected_commit(response).await, PlatformFailure);
-                    return Ok(CommitOutcome::Rejected);
-                }
-                let text = xml(response).await?;
-                let doc = document(&text)?;
-                // S3 can embed an error after sending HTTP 200; never report that as committed.
-                ensure!(doc.root_element().tag_name().name() == "CompleteMultipartUploadResult"
-                    && tag(doc.root_element(), "ETag").is_some_and(|s| !s.is_empty())
-                    && !doc.descendants().any(|n| n.is_element() && n.tag_name().name() == "Error"), PlatformFailure);
-                Ok(CommitOutcome::Submitted)
+                Ok(true)
             } => result,
         };
-        if !matches!(result, Ok(CommitOutcome::Submitted))
-            && let Some(id) = upload_id
-        {
-            // A multipart abort only addresses this upload ID.
-            let _ = tokio::time::timeout(
-                Duration::from_secs(10),
-                self.send(Method::DELETE, Some(key), &[("uploadId", &id)]),
-            )
-            .await;
+        if result.is_err() {
+            if let Some(id) = upload_id {
+                // Cleanup only the uncommitted multipart ID; never delete or replay an uncertain object write.
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    self.send(Method::DELETE, Some(&key), &[("uploadId", &id)]),
+                )
+                .await;
+            }
         }
-        if commit_attempted && result.is_err() {
-            Ok(CommitOutcome::Unknown)
-        } else {
-            result
-        }
+        result
     }
-
     async fn upload_part(
         &self,
         key: &str,
         length: u64,
         query: &[(&str, &str)],
         reader: Arc<Mutex<UploadReader>>,
-        purpose: Purpose<'_>,
-    ) -> Result<Response> {
+    ) -> Result<String> {
         let start = reader.lock().await.read;
         let stream = futures_util::stream::try_unfold(
             (reader.clone(), length),
@@ -1038,33 +835,26 @@ impl S3 {
             },
         );
         let response = self
-            .request_with_purpose(Method::PUT, Some(key), query, purpose)?
+            .request(Method::PUT, Some(key), query, None)?
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .header(header::CONTENT_LENGTH, length)
             .body(reqwest::Body::wrap_stream(stream))
             .send()
             .await
             .map_err(|_| PlatformFailure)?;
-        if response.status().is_success() {
-            ensure!(reader.lock().await.read == start + length, PlatformFailure);
-        }
-        Ok(response)
+        ensure!(
+            response.status().is_success() && reader.lock().await.read == start + length,
+            PlatformFailure
+        );
+        Ok(response
+            .headers()
+            .get(header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .trim()
+            .trim_matches('"')
+            .into())
     }
-}
-
-async fn rejected_commit(response: Response) -> bool {
-    let expected = match response.status() {
-        reqwest::StatusCode::PRECONDITION_FAILED => "PreconditionFailed",
-        reqwest::StatusCode::CONFLICT => "ConditionalRequestConflict",
-        _ => return false,
-    };
-    let Ok(text) = response_xml(response).await else {
-        return false;
-    };
-    document(&text).is_ok_and(|doc| {
-        let root = doc.root_element();
-        root.tag_name().name() == "Error" && tag(root, "Code") == Some(expected)
-    })
 }
 
 struct UploadReader {

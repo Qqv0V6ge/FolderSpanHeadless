@@ -7,15 +7,7 @@ use std::io::{IsTerminal, stdin, stdout};
 use tokio_util::sync::CancellationToken;
 
 fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1).peekable();
-    if args.peek().is_some_and(|arg| arg == "protected-copy") {
-        args.next();
-        #[cfg(target_os = "linux")]
-        std::process::exit(folderspan_headless::run_protected_copy(args));
-        #[cfg(not(target_os = "linux"))]
-        anyhow::bail!("protected-copy pilot requires Linux");
-    }
-    let Some(launch) = Launch::parse(args)? else {
+    let Some(launch) = Launch::parse(std::env::args().skip(1))? else {
         return Ok(());
     };
     let cancel = CancellationToken::new();

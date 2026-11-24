@@ -58,24 +58,14 @@ pub(crate) fn raw_path_safe(value: &str) -> bool {
         })
 }
 pub(crate) fn client() -> Result<Client> {
-    client_with_ca(None)
-}
-
-pub(crate) fn client_with_ca(certificate: Option<reqwest::Certificate>) -> Result<Client> {
-    let builder = Client::builder()
+    Ok(Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(300))
-        .http1_only();
-    let builder = match certificate {
-        Some(certificate) => builder
-            .tls_built_in_root_certs(false)
-            .add_root_certificate(certificate),
-        None => builder,
-    };
-    Ok(builder.build()?)
+        .http1_only()
+        .build()?)
 }
 fn failure(message: &'static str) -> anyhow::Error {
     ResourceUnavailable(message).into()
