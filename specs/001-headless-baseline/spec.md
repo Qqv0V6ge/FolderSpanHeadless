@@ -6,6 +6,8 @@
 
 逐项操作和失败结果见[宿主操作契约](contracts/host-operations.md)和[远程存储契约](contracts/remote-storage.md)。
 
+首次部署的图文步骤和网页练习见[Headless 使用教程](https://folderspan.com/docs/tutorial-headless/)。
+
 ## User Scenarios & Testing
 
 ### 用户故事 1 · 部署并管理宿主（P1）
