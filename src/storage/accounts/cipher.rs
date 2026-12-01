@@ -12,7 +12,11 @@ pub(crate) struct AccountCipher {
 }
 impl AccountCipher {
     pub fn load(directory: &Path, create: bool) -> Result<Self> {
-        let path = directory.join("storage-account-key.bin");
+        Self::load_named(directory, "storage-account-key.bin", create)
+    }
+
+    pub(crate) fn load_named(directory: &Path, name: &str, create: bool) -> Result<Self> {
+        let path = directory.join(name);
         let key = match std::fs::symlink_metadata(&path) {
             Ok(meta) => {
                 ensure!(
@@ -47,6 +51,20 @@ impl AccountCipher {
         };
         Ok(Self { key })
     }
+    pub(crate) fn authentication_tag(&self, context: &[u8], input: &[u8]) -> [u8; 32] {
+        use hmac::{Hmac, Mac};
+        use sha2::Sha256;
+
+        let mut derive = <Hmac<Sha256> as Mac>::new_from_slice(self.key.as_ref())
+            .expect("HMAC accepts a 32-byte key");
+        derive.update(context);
+        let key = Zeroizing::new(<[u8; 32]>::from(derive.finalize().into_bytes()));
+        let mut tag = <Hmac<Sha256> as Mac>::new_from_slice(key.as_ref())
+            .expect("HMAC accepts a 32-byte key");
+        tag.update(input);
+        tag.finalize().into_bytes().into()
+    }
+
     pub fn seal(&self, mut bytes: Zeroizing<Vec<u8>>) -> Result<Vec<u8>> {
         let cipher = Aes256Gcm::new_from_slice(self.key.as_ref()).map_err(|_| PlatformFailure)?;
         let mut nonce = [0u8; 12];

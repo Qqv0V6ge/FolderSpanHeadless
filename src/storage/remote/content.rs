@@ -1,3 +1,4 @@
+mod download;
 mod logical;
 mod operations;
 mod stages;
@@ -21,6 +22,10 @@ use std::{path::PathBuf, sync::Arc};
 use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
 use zeroize::{Zeroize, Zeroizing};
+
+pub(crate) use download::{
+    DownloadContentAccess, DownloadContentBinding, DownloadContentOutcome, EncryptedDownloadReceipt,
+};
 
 fn version() -> i32 {
     1
@@ -271,18 +276,35 @@ pub(crate) struct Host {
 struct Content {
     work: Arc<Mutex<()>>,
     files: Arc<crate::storage::files::FilePolicy>,
-    keys: PasswordKeys,
+    keys: Arc<PasswordKeys>,
     closed: bool,
     stages: stages::Stages,
 }
 struct Handle {
     state: Arc<Mutex<Content>>,
     cancel: CancellationToken,
+    keys: Arc<PasswordKeys>,
+    download_grants:
+        std::sync::Mutex<std::collections::BTreeMap<(String, String), CancellationToken>>,
+}
+impl Handle {
+    fn lock(&self, scope: &str, owner: &str) {
+        self.keys.lock(scope, owner);
+        if let Some(grant) = self
+            .download_grants
+            .lock()
+            .unwrap()
+            .remove(&(scope.into(), owner.into()))
+        {
+            grant.cancel();
+        }
+    }
 }
 fn open(session: &Arc<Session>, store: &Arc<Storage>, host: Host) -> Result<Reply> {
+    let keys = Arc::new(PasswordKeys::new(store.clone()));
     let state = Arc::new(Mutex::new(Content {
         work: Arc::new(Mutex::new(())),
-        keys: PasswordKeys::new(store.clone()),
+        keys: keys.clone(),
         files: host.files,
         closed: false,
         stages: stages::Stages::new(host.cache_root)?,
@@ -290,12 +312,10 @@ fn open(session: &Arc<Session>, store: &Arc<Storage>, host: Host) -> Result<Repl
     let cancel = CancellationToken::new();
     let (close, closed) = oneshot::channel::<()>();
     let value = state.clone();
-    let close_cancel = cancel.clone();
     let cleanup = tokio::spawn(async move {
         let _ = closed.await;
         let mut state = value.lock_owned().await;
         let _work = state.work.clone().lock_owned().await;
-        close_cancel.cancel();
         let _ = tokio::task::spawn_blocking(move || {
             state.closed = true;
             state.keys.close();
@@ -303,9 +323,16 @@ fn open(session: &Arc<Session>, store: &Arc<Storage>, host: Host) -> Result<Repl
         })
         .await;
     });
+    let release = cancel.clone();
     let id = session.own_with_cleanup(
-        Handle { state, cancel },
+        Handle {
+            state,
+            cancel,
+            keys,
+            download_grants: Default::default(),
+        },
         move || {
+            release.cancel();
             let _ = close.send(());
         },
         cleanup,
@@ -472,6 +499,18 @@ pub(crate) async fn handle(
         .resource_value(&input.handle)?
         .downcast::<Handle>()
         .map_err(|_| ResourceUnavailable("not a content handle"))?;
+    if op == "lock" {
+        let config = input.config.as_ref().context("content config required")?;
+        let scope = scope(config)?;
+        if let Some(reference) = location(config)? {
+            let owner = authorization_owner(config, &reference.root)?;
+            resource.lock(&scope, &owner);
+            // Also revoke any concurrent password setup that finished in the old context.
+            let _state = resource.state.lock().await;
+            resource.lock(&scope, &owner);
+        }
+        return Ok(Reply::json(true));
+    }
     let cancel = resource.cancel.child_token();
     let _cancel_on_drop = cancel.clone().drop_guard();
     let mut state = resource.state.clone().lock_owned().await;
@@ -529,15 +568,6 @@ pub(crate) async fn handle(
             json!({"scope":"","enabled":false,"unlocked":false,"backupVerified":false,
             "available":false,"hasKey":false,"metadataProtectionAvailable":false}),
         ));
-    }
-    if op == "lock" {
-        let scope = scope(config)?;
-        if let Some(reference) = &reference {
-            state
-                .keys
-                .lock(&scope, &authorization_owner(config, &reference.root)?);
-        }
-        return Ok(Reply::json(true));
     }
     if op == "enabled" && !input.enabled && reference.is_some() {
         return Ok(Reply::json(true));

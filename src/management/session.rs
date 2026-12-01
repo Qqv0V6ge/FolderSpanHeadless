@@ -80,6 +80,7 @@ pub struct Session {
     pub token: String,
     pub cache: PathBuf,
     pub(crate) access: Access,
+    key_id: Option<String>,
     inner: Mutex<Inner>,
     pub cancel: CancellationToken,
     pub operations: Arc<tokio::sync::Semaphore>,
@@ -89,10 +90,14 @@ pub struct Session {
 }
 impl Session {
     pub fn new(root: &Path) -> Result<Arc<Self>> {
-        Self::with_access(root, Access::Full)
+        Self::with_access(root, Access::Full, None)
     }
 
-    pub(crate) fn with_access(root: &Path, access: Access) -> Result<Arc<Self>> {
+    pub(crate) fn with_access(
+        root: &Path,
+        access: Access,
+        key_id: Option<String>,
+    ) -> Result<Arc<Self>> {
         let root = crate::runtime::config::canonical_path(root)?;
         let token = random_id(16);
         let cache = root.join("sessions").join(&token);
@@ -103,6 +108,7 @@ impl Session {
             token,
             cache,
             access,
+            key_id,
             inner: Mutex::new(Inner {
                 resources: HashMap::new(),
                 replies: HashMap::new(),
@@ -119,6 +125,10 @@ impl Session {
             signal: tokio::sync::Notify::new(),
         }))
     }
+    pub fn credential_id(&self) -> Option<&str> {
+        self.key_id.as_deref()
+    }
+
     pub fn expired(&self) -> bool {
         let i = self.inner.lock().unwrap();
         self.cancel.is_cancelled() || i.expired_at(Instant::now())

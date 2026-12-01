@@ -267,6 +267,17 @@ impl<'a> Vault<'a> {
         bytes: &[u8],
         vault_id: &str,
     ) -> Result<()> {
+        self.write_immutable_inner(directory, name, bytes, vault_id, false)
+            .await
+    }
+    async fn write_immutable_inner(
+        &self,
+        directory: &Path,
+        name: &str,
+        bytes: &[u8],
+        vault_id: &str,
+        require_create_only: bool,
+    ) -> Result<()> {
         let before = self.scan().await?;
         before.unique(Some(vault_id))?;
         if let Some(entry) = before.entries.iter().find(|e| e.name == name) {
@@ -279,9 +290,23 @@ impl<'a> Vault<'a> {
             return Ok(());
         }
         let path = super::child_path(directory, name)?;
-        upload_bytes(self.client, &path, bytes, self.cancel)
-            .await
-            .context("upload immutable password material")?;
+        if require_create_only {
+            let Client::WebDav(client) = self.client else {
+                return Err(unavailable(
+                    "storage does not support create-only publication",
+                ));
+            };
+            use std::io::Write;
+            let mut source = tempfile::NamedTempFile::new()?;
+            source.write_all(bytes)?;
+            client
+                .download_upload_stage(&path.path, source.path(), bytes.len() as u64)
+                .await?;
+        } else {
+            upload_bytes(self.client, &path, bytes, self.cancel)
+                .await
+                .context("upload immutable password material")?;
+        }
         let after = self.scan().await?;
         after.unique(Some(vault_id))?;
         let entry = after
@@ -716,6 +741,17 @@ impl<'a> Vault<'a> {
         Ok(matched)
     }
     pub async fn publish(&self, record: &Commit, key: &[u8; 32]) -> Result<()> {
+        self.publish_inner(record, key, false).await
+    }
+    pub(super) async fn publish_download(&self, record: &Commit, key: &[u8; 32]) -> Result<()> {
+        self.publish_inner(record, key, true).await
+    }
+    async fn publish_inner(
+        &self,
+        record: &Commit,
+        key: &[u8; 32],
+        create_only: bool,
+    ) -> Result<()> {
         record.validate()?;
         ensure!(
             record.kind != Kind::Root,
@@ -736,8 +772,11 @@ impl<'a> Vault<'a> {
         }
         let mut records: Vec<_> = before.records().values().cloned().collect();
         records.push(record.clone());
-        History::replay(&record.vault_id, records)
+        let after = History::replay(&record.vault_id, records)
             .map_err(|_| unavailable("invalid content publication history"))?;
+        if create_only {
+            after.live_entries()?;
+        }
         for parent in &record.parents {
             ensure!(
                 before
@@ -764,11 +803,12 @@ impl<'a> Vault<'a> {
         let directory = current
             .directory
             .ok_or_else(|| unavailable("password directory missing"))?;
-        self.write_immutable(
+        self.write_immutable_inner(
             &directory,
             &(record.operation_id.clone() + ".commit"),
             &content_history::encode(record, key)?,
             &record.vault_id,
+            create_only,
         )
         .await?;
         let confirmed = self.history(&record.vault_id, key, false).await?;

@@ -1,3 +1,5 @@
+pub(crate) mod download_relay;
+
 use crate::{
     management::{
         reply::{PlatformFailure, Reply, ResourceUnavailable},
@@ -17,19 +19,27 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf},
     net::{TcpStream, UdpSocket},
     sync::Mutex,
     time::timeout,
 };
+use tokio_rustls::{TlsStream, rustls::pki_types::ServerName};
 use tokio_util::sync::CancellationToken;
 
 pub const ALPN: &[u8] = b"folderspan/1";
+
+pub(crate) trait ChannelIo: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> ChannelIo for T {}
+
+type ChannelStream = Box<dyn ChannelIo>;
+
 pub struct Channel {
-    pub(crate) read: Arc<Mutex<ReadHalf<tokio_rustls::TlsStream<TcpStream>>>>,
-    pub(crate) write: Arc<Mutex<WriteHalf<tokio_rustls::TlsStream<TcpStream>>>>,
+    pub(crate) read: Arc<Mutex<ReadHalf<ChannelStream>>>,
+    pub(crate) write: Arc<Mutex<WriteHalf<ChannelStream>>>,
     pub cancel: CancellationToken,
     pub(crate) transport: std::sync::Mutex<Option<Arc<crate::network::peer::transport::Transport>>>,
+    pub(crate) download_peer: Option<String>,
 }
 impl Drop for Channel {
     fn drop(&mut self) {
@@ -38,26 +48,77 @@ impl Drop for Channel {
 }
 pub fn own_channel(
     session: &Arc<Session>,
-    stream: tokio_rustls::TlsStream<TcpStream>,
+    stream: TlsStream<TcpStream>,
+) -> Result<(String, Arc<Channel>)> {
+    own_bound_channel(session, stream, None)
+}
+
+fn own_bound_channel(
+    session: &Arc<Session>,
+    stream: TlsStream<TcpStream>,
+    download_peer: Option<String>,
 ) -> Result<(String, Arc<Channel>)> {
     let socket = socket2::SockRef::from(stream.get_ref().0).try_clone()?;
+    own_tls_channel(
+        session,
+        stream,
+        download_peer,
+        CancellationToken::new(),
+        move || {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        },
+    )
+}
+
+fn own_tls_channel(
+    session: &Arc<Session>,
+    stream: TlsStream<impl ChannelIo + 'static>,
+    download_peer: Option<String>,
+    cancel: CancellationToken,
+    close_stream: impl FnOnce() + Send + Sync + 'static,
+) -> Result<(String, Arc<Channel>)> {
+    let stream: ChannelStream = Box::new(stream);
     let (read, write) = tokio::io::split(stream);
-    let cancel = CancellationToken::new();
     let close = cancel.clone();
     let id = session.own_with_close(
         Channel {
             read: Arc::new(Mutex::new(read)),
             write: Arc::new(Mutex::new(write)),
             transport: std::sync::Mutex::new(None),
+            download_peer,
             cancel,
         },
         move || {
             close.cancel();
-            let _ = socket.shutdown(std::net::Shutdown::Both);
+            close_stream();
         },
     )?;
     let channel = session.resource::<Channel>(&id)?;
     Ok((id, channel))
+}
+
+async fn connect_device_tls<S: ChannelIo>(
+    stream: S,
+    name: ServerName<'static>,
+    pin: Option<&str>,
+) -> Result<(tokio_rustls::client::TlsStream<S>, String)> {
+    let mut config = fingerprint_config(pin)?;
+    config.alpn_protocols = vec![ALPN.to_vec()];
+    let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(name, stream)
+        .await?;
+    ensure!(
+        stream.get_ref().1.alpn_protocol() == Some(ALPN),
+        "missing device ALPN"
+    );
+    let certificate = stream
+        .get_ref()
+        .1
+        .peer_certificates()
+        .and_then(|c| c.first())
+        .context("device certificate is missing")?;
+    let fingerprint = hex::encode_upper(Sha256::digest(certificate.as_ref()));
+    Ok((stream, fingerprint))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -161,26 +222,11 @@ pub async fn handle(
                         .is_none_or(|p| !p.trim().is_empty()),
                 "invalid device endpoint"
             );
-            let mut config = fingerprint_config(input.fingerprint.as_deref())?;
-            config.alpn_protocols = vec![ALPN.to_vec()];
+            let pinned = input.fingerprint.is_some();
             let connect = async {
                 let tcp = TcpStream::connect((input.host.as_str(), input.port)).await?;
-                let name = rustls::pki_types::ServerName::try_from(input.host)?;
-                let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
-                    .connect(name, tcp)
-                    .await?;
-                ensure!(
-                    stream.get_ref().1.alpn_protocol() == Some(ALPN),
-                    "missing device ALPN"
-                );
-                let certificate = stream
-                    .get_ref()
-                    .1
-                    .peer_certificates()
-                    .and_then(|c| c.first())
-                    .context("device certificate is missing")?;
-                let fingerprint = hex::encode_upper(Sha256::digest(certificate.as_ref()));
-                Ok::<_, anyhow::Error>((stream, fingerprint))
+                let name = ServerName::try_from(input.host)?;
+                connect_device_tls(tcp, name, input.fingerprint.as_deref()).await
             };
             let timeout_millis = match input.connect_timeout_millis {
                 0 => 30_000,
@@ -190,7 +236,8 @@ pub async fn handle(
                 .await
                 .map_err(|_| PlatformFailure)?
                 .map_err(|_| PlatformFailure)?;
-            let (handle, _) = own_channel(session, stream.into())?;
+            let (handle, _) =
+                own_bound_channel(session, stream.into(), pinned.then(|| fingerprint.clone()))?;
             Ok(Reply::json(
                 json!({"handle":handle,"fingerprint":fingerprint}),
             ))
@@ -349,6 +396,80 @@ pub async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn tls_channel_owns_bounded_io_and_closes_with_session() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let identity = Identity::load(root.path())?;
+        let mut client_config = fingerprint_config(Some(&identity.fingerprint))?;
+        client_config.alpn_protocols = vec![ALPN.into()];
+        let mut server_config = (*identity.server).clone();
+        server_config.alpn_protocols = vec![ALPN.into()];
+        // The fixture exercises one handshake without TLS 1.3 resumption tickets.
+        server_config.send_tls13_tickets = 0;
+        let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_config));
+        let (client, server) = tokio::io::duplex(97);
+        let (client, mut peer) = timeout(Duration::from_secs(5), async {
+            tokio::try_join!(
+                connector.connect("localhost".try_into().unwrap(), client),
+                acceptor.accept(server),
+            )
+        })
+        .await
+        .context("bounded device TLS handshake timed out")??;
+        assert_eq!(client.get_ref().1.alpn_protocol(), Some(ALPN));
+
+        let session = Session::new(root.path())?;
+        let carrier_closed = CancellationToken::new();
+        let close = carrier_closed.clone();
+        let (handle, channel) = own_tls_channel(
+            &session,
+            client.into(),
+            Some(identity.fingerprint.clone()),
+            CancellationToken::new(),
+            move || close.cancel(),
+        )?;
+        assert_eq!(
+            channel.download_peer.as_deref(),
+            Some(identity.fingerprint.as_str())
+        );
+        assert!(Arc::ptr_eq(
+            &session.resource::<Channel>(&handle)?,
+            &channel
+        ));
+
+        let payload = [42; 1024];
+        timeout(Duration::from_secs(5), async {
+            tokio::try_join!(
+                async {
+                    let mut writer = channel.write.lock().await;
+                    writer.write_all(&payload).await?;
+                    writer.flush().await?;
+                    let mut received = [0; 1024];
+                    channel.read.lock().await.read_exact(&mut received).await?;
+                    assert_eq!(received, payload);
+                    Ok::<_, std::io::Error>(())
+                },
+                async {
+                    let mut received = [0; 1024];
+                    peer.read_exact(&mut received).await?;
+                    assert_eq!(received, payload);
+                    peer.write_all(&received).await?;
+                    peer.flush().await
+                }
+            )
+        })
+        .await
+        .context("bounded device data exchange timed out")??;
+
+        session.close();
+        assert!(channel.cancel.is_cancelled());
+        assert!(carrier_closed.is_cancelled());
+        assert!(session.resource::<Channel>(&handle).is_err());
+        Ok(())
+    }
+
     #[test]
     fn discovery_filters_match_the_upstream_local_networks() {
         for ip in [

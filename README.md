@@ -68,6 +68,16 @@ FolderSpanHeadless 是 FolderSpan 的原生 Rust 无界面宿主。本仓库提�
 python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.lock.json
 ```
 
+### 下载管理
+
+在配套 Web 界面中打开「工具箱」→「下载管理」。可选择宿主本机的授权目录、通过宿主的已认证直连设备，以及支持条件提交的 WebDAV 目录。受限密钥须开启出站 HTTP 功能，并取得目标类型的访问权限和原目录的写权限。请使用 HTTPS 或宿主回环连接提交链接。
+
+设备目标需要原目录的写入和重命名权限才能发布，并使用读取权限核实提交结果。
+
+任务与已核验的源文件暂存保存在宿主。本机目录在关闭页面后仍可交付。设备连接、WebDAV 会话或目录解锁失效时，交付等待恢复。用同一密钥登录同一宿主，重新连接原设备或 WebDAV 目录，并在需要时重新解锁，然后从原任务继续。提交回执丢失时，宿主先核实原文件身份和内容。需要浏览器副本时，打开已完成任务的保存位置，再通过浏览器保存对话框另存。
+
+当界面提示更新 Runtime 或换用允许下载的密钥时，检查配套制品和出站 HTTP 权限。配套版本和目录摘要可用上面的锁定文件核验。
+
 ## 源码构建
 
 安装 Rust 1.88.0 后执行以下命令构建普通版宿主。可执行文件位于 `target/release/`，网页由上述工作流单独构建。
@@ -106,5 +116,15 @@ Download a standard JS or Wasm portable archive from a successful run of [Packag
 Extract the archive and run `./folderspan-headless` (`.\folderspan-headless.exe` on Windows) in an interactive terminal. On first setup, open menu `6` to create and save a Web access key, then open menu `1` to start the service. Open the displayed address and sign in with the saved key. Set up the key under the same system user and data directory before running unattended.
 
 Build the standard host with Rust 1.88.0 and `cargo build --release --locked`. Use `--web-root` to select the companion `web-ui/` directory and set `FOLDERSPAN_WEB_UI_ALLOWED_ORIGINS` for a separately hosted frontend. Verify companion files against the lock generated during packaging with `python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.lock.json`. Developers with access to the private Rust implementation can check it out under `pro/` and build with `--features pro`.
+
+### Download manager
+
+Open Toolbox → Download manager in the companion Web interface. Choose a writable host folder, a device authenticated by the host over a direct connection, or a WebDAV folder that supports conditional publication. A scoped key needs Outbound HTTP, access to the destination type, and permission to write to the original folder. Submit links over HTTPS or a loopback connection.
+
+Device destinations need write and rename permissions in the original folder for publication and read permission to verify the resulting file.
+
+The host retains accepted tasks and verified source files. It can deliver to a host folder after the page closes. If a device connection, WebDAV session, or folder unlock expires, sign in to the same host with the same key, reconnect the original destination, and unlock it if prompted. Then resume the original task. If the publication response is lost, the host checks the original file identity and contents before retrying. To save a browser-side copy, open the completed task’s destination and select a location in the browser’s save dialog.
+
+If the interface asks for a Runtime update or a key that allows downloads, check the companion artifact and Outbound HTTP grant. Use the lock file to verify the companion version and directory digest.
 
 The standard host uses the [Apache-2.0 license](LICENSE). See [NOTICE](NOTICE) and the archive's `third-party-licenses/index.json` for attribution. Report host issues on [GitHub](https://github.com/Qqv0V6ge/FolderSpanHeadless/issues).

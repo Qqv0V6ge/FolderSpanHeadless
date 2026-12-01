@@ -1,4 +1,4 @@
-mod cipher;
+pub(crate) mod cipher;
 pub mod content;
 #[cfg(feature = "pro")]
 #[rustfmt::skip]

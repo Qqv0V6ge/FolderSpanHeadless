@@ -198,6 +198,28 @@ impl<'a> Logical<'a> {
             .map(|n| self.entry(&n))
             .transpose()
     }
+
+    pub(super) async fn download_directory(
+        &self,
+        path: &Path,
+    ) -> Result<(Option<String>, Option<Path>)> {
+        let view = self.view().await?;
+        let node = self
+            .resolve(path, &view)
+            .await?
+            .ok_or_else(|| changed("download directory is unavailable"))?;
+        ensure!(
+            node.path == path.path
+                && node.directory()
+                && !node
+                    .raw
+                    .as_ref()
+                    .is_some_and(|entry| entry.is_symbolic_link),
+            changed("download directory changed")
+        );
+        let backing = self.backing(&node, false).await?;
+        Ok((node.record.map(|record| record.entry_id), backing))
+    }
     pub async fn resolve_download(&self, file: &FileInfo) -> Result<(FileInfo, Path, i64)> {
         let view = self.view().await?;
         let node = self

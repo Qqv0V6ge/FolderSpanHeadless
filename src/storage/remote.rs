@@ -365,6 +365,29 @@ impl Client {
         if let Self::Nextcloud(c) = self {
             return c.stat(&input.path, input.reference.as_ref()).await;
         }
+        if matches!(self, Self::WebDav(_))
+            && input.path == "/"
+            && input
+                .reference
+                .as_ref()
+                .and_then(|reference| reference.get("id"))
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+        {
+            self.list("/", None).await?;
+            return Ok(Entry {
+                name: "/".into(),
+                path: "/".into(),
+                is_directory: true,
+                size: 0,
+                created_date: 0,
+                updated_date: 0,
+                is_hidden: false,
+                is_symbolic_link: false,
+                is_symbolic_link_known: false,
+                reference: None,
+            });
+        }
         let (parent, name) = input
             .path
             .rsplit_once('/')
@@ -520,8 +543,54 @@ impl Client {
 struct Network {
     #[cfg(feature = "pro")]
     identity: String,
+    download_namespace: Option<String>,
     client: Client,
     cancel: CancellationToken,
+}
+
+pub(crate) struct DownloadNetwork {
+    resource: Arc<Network>,
+    webdav: WebDav,
+}
+
+impl DownloadNetwork {
+    pub(crate) fn bind(session: &Session, handle: &str) -> Result<Self> {
+        let resource = session
+            .resource::<Network>(handle)
+            .map_err(|_| ResourceUnavailable("download network connection is unavailable"))?;
+        ensure!(
+            !resource.cancel.is_cancelled() && resource.download_namespace.is_some(),
+            ResourceUnavailable("network location has no safe download publication")
+        );
+        let Client::WebDav(client) = &resource.client else {
+            return Err(
+                ResourceUnavailable("network location has no safe download publication").into(),
+            );
+        };
+        let webdav = client.download_transfer()?;
+        Ok(Self { resource, webdav })
+    }
+
+    pub(crate) fn client(&self) -> &WebDav {
+        &self.webdav
+    }
+
+    pub(crate) fn closed(&self) -> &CancellationToken {
+        &self.resource.cancel
+    }
+
+    pub(crate) async fn target_identity(&self, path: &str) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        let location = self.client().download_directory_identity(path).await?;
+        let namespace = self
+            .resource
+            .download_namespace
+            .as_ref()
+            .context(PlatformFailure)?;
+        Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(
+            namespace, location,
+        ))?)))
+    }
 }
 impl Network {
     async fn list(&self, path: &str, reference: Option<&Value>) -> Result<Vec<Entry>> {
@@ -591,12 +660,27 @@ pub async fn handle(
             "unknown storage protocol"
         );
         let client = Client::create(&input.config, store, session, &input.callback_id)?;
+        let download_namespace = (input.config.protocol == "WebDav"
+            && input.config.separator == "/"
+            && input
+                .config
+                .extras
+                .get("contentEncryption")
+                .is_none_or(Value::is_null))
+        .then(|| {
+            format!(
+                "WebDav\0{}\0{}",
+                input.config.host.trim(),
+                input.config.username
+            )
+        });
         let cancel = CancellationToken::new();
         let close = cancel.clone();
         let id = session.own_with_close(
             Network {
                 #[cfg(feature = "pro")]
                 identity: input.config.identity(),
+                download_namespace,
                 client,
                 cancel,
             },

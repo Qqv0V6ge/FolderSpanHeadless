@@ -14,6 +14,7 @@ use reqwest::{
     header::{self, HeaderMap, HeaderName, HeaderValue},
 };
 use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicU64, Ordering},
@@ -82,6 +83,275 @@ fn timestamp(value: Option<&str>) -> i64 {
         .unwrap_or(0)
 }
 impl WebDav {
+    pub(crate) fn download_transfer(&self) -> Result<Self> {
+        let mut transfer = self.clone();
+        transfer.client = crate::storage::remote::http_directory::client_builder()
+            .read_timeout(std::time::Duration::from_secs(300))
+            .build()?;
+        Ok(transfer)
+    }
+
+    pub(crate) async fn download_directory_identity(&self, directory: &str) -> Result<String> {
+        let url = self.url(directory, true)?;
+        let response = self
+            .download_properties(url.clone())
+            .await?
+            .context(PlatformFailure)?;
+        ensure!(response.collection, PlatformFailure);
+        let identity = if response.resource_id.is_empty() {
+            response.creation_date
+        } else {
+            response.resource_id
+        };
+        ensure!(!identity.is_empty(), PlatformFailure);
+        Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(
+            url.as_str(),
+            identity,
+        ))?)))
+    }
+
+    pub(crate) async fn download_publication_probe(
+        &self,
+        path: &str,
+    ) -> Result<Option<DownloadProperties>> {
+        self.download_properties(self.url(path, false)?).await
+    }
+
+    async fn download_properties(&self, url: Url) -> Result<Option<DownloadProperties>> {
+        self.enforce_download_headers()?;
+        let requested_path = segments(&url).context(PlatformFailure)?;
+        let headers = HeaderMap::from_iter([
+            (
+                HeaderName::from_static("depth"),
+                HeaderValue::from_static("0"),
+            ),
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/xml"),
+            ),
+        ]);
+        let body = br#"<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:resource-id/><d:getetag/><d:creationdate/><d:getcontentlength/></d:prop></d:propfind>"#;
+        let response = self
+            .buffered(
+                Method::from_bytes(b"PROPFIND")?,
+                url.clone(),
+                headers,
+                body,
+                true,
+            )
+            .await?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        ensure!(response.status().as_u16() == 207, PlatformFailure);
+        let mut stream = response.bytes_stream();
+        let mut bytes = vec![];
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| PlatformFailure)?;
+            ensure!(chunk.len() <= 1024 * 1024 - bytes.len(), PlatformFailure);
+            bytes.extend(chunk);
+        }
+        let xml = roxmltree::Document::parse(std::str::from_utf8(&bytes)?)?;
+        let mut matching = xml.descendants().filter(|node| {
+            node.has_tag_name(("DAV:", "response"))
+                && node
+                    .children()
+                    .find(|node| node.has_tag_name(("DAV:", "href")))
+                    .and_then(|node| node.text())
+                    .and_then(|href| url.join(href).ok())
+                    .is_some_and(|candidate| {
+                        candidate.origin() == url.origin()
+                            && segments(&candidate).as_ref() == Some(&requested_path)
+                    })
+        });
+        let entry = matching.next().context(PlatformFailure)?;
+        ensure!(matching.next().is_none(), PlatformFailure);
+        let properties: Vec<_> = entry
+            .children()
+            .filter(|node| node.has_tag_name(("DAV:", "propstat")))
+            .filter(|node| {
+                node.children().any(|child| {
+                    child.has_tag_name(("DAV:", "status"))
+                        && child
+                            .text()
+                            .and_then(|status| status.split_whitespace().nth(1))
+                            == Some("200")
+                })
+            })
+            .flat_map(|node| {
+                node.children()
+                    .filter(|child| child.has_tag_name(("DAV:", "prop")))
+            })
+            .flat_map(|node| node.children().filter(roxmltree::Node::is_element))
+            .collect();
+        let property = |name| {
+            properties
+                .iter()
+                .copied()
+                .find(|node| node.has_tag_name(("DAV:", name)))
+        };
+        let text = |name| {
+            property(name)
+                .and_then(|node| node.text())
+                .unwrap_or_default()
+                .trim()
+        };
+        let resource_id = property("resource-id")
+            .and_then(|node| {
+                node.children()
+                    .find(|child| child.has_tag_name(("DAV:", "href")))
+            })
+            .and_then(|node| node.text())
+            .unwrap_or_default()
+            .trim();
+        let etag = text("getetag");
+        ensure!(
+            etag.len() <= 1024 && resource_id.len() <= 2048,
+            PlatformFailure
+        );
+        Ok(Some(DownloadProperties {
+            collection: property("resourcetype")
+                .context(PlatformFailure)?
+                .children()
+                .any(|node| node.has_tag_name(("DAV:", "collection"))),
+            resource_id: resource_id.to_owned(),
+            creation_date: text("creationdate").to_owned(),
+            etag: etag.to_owned(),
+            length: text("getcontentlength").parse().ok(),
+        }))
+    }
+
+    pub(crate) async fn download_upload_stage(
+        &self,
+        stage: &str,
+        source: &std::path::Path,
+        size: u64,
+    ) -> Result<()> {
+        self.enforce_download_headers()?;
+        self.prepare_write().await?;
+        let file = tokio::fs::File::open(source).await?;
+        ensure!(file.metadata().await?.len() == size, PlatformFailure);
+        let url = self.url(stage, false)?;
+        let auth = self.authorization(&Method::PUT, &url, None)?;
+        let headers = HeaderMap::from_iter([
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            ),
+            (
+                header::CONTENT_LENGTH,
+                HeaderValue::from_str(&size.to_string())?,
+            ),
+            (header::IF_NONE_MATCH, HeaderValue::from_static("*")),
+        ]);
+        let response = self
+            .request(Method::PUT, url, headers, auth)
+            .body(reqwest::Body::wrap_stream(
+                tokio_util::io::ReaderStream::new(file),
+            ))
+            .send()
+            .await
+            .map_err(|_| PlatformFailure)?;
+        ensure!(response.status().is_success(), PlatformFailure);
+        Ok(())
+    }
+
+    pub(crate) async fn download_publish_stage(
+        &self,
+        stage: &str,
+        destination: &str,
+        etag: &str,
+    ) -> Result<bool> {
+        self.enforce_download_headers()?;
+        let url = self.url(stage, false)?;
+        let headers = HeaderMap::from_iter([
+            (
+                HeaderName::from_static("destination"),
+                HeaderValue::from_str(self.url(destination, false)?.as_str())?,
+            ),
+            (
+                HeaderName::from_static("overwrite"),
+                HeaderValue::from_static("F"),
+            ),
+            (header::IF_MATCH, HeaderValue::from_str(etag)?),
+        ]);
+        let response = self
+            .buffered(Method::from_bytes(b"MOVE")?, url, headers, &[], true)
+            .await?;
+        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Ok(false);
+        }
+        ensure!(response.status().is_success(), PlatformFailure);
+        Ok(true)
+    }
+
+    pub(crate) async fn download_matches(
+        &self,
+        path: &str,
+        validator: &str,
+        size: u64,
+        expected: [u8; 32],
+    ) -> Result<bool> {
+        self.enforce_download_headers()?;
+        let headers = HeaderMap::from_iter([
+            (
+                header::ACCEPT_ENCODING,
+                HeaderValue::from_static("identity"),
+            ),
+            (header::IF_MATCH, HeaderValue::from_str(validator)?),
+        ]);
+        let response = self
+            .buffered(Method::GET, self.url(path, false)?, headers, &[], true)
+            .await?;
+        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Ok(false);
+        }
+        ensure!(
+            response.status() == reqwest::StatusCode::OK,
+            PlatformFailure
+        );
+        if response
+            .headers()
+            .get(header::ETAG)
+            .is_some_and(|etag| etag != validator)
+        {
+            return Ok(false);
+        }
+        let mut stream = response.bytes_stream();
+        let mut remaining = size;
+        let mut hash = Sha256::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| PlatformFailure)?;
+            let Some(next) = remaining.checked_sub(chunk.len() as u64) else {
+                return Ok(false);
+            };
+            remaining = next;
+            hash.update(chunk);
+        }
+        Ok(remaining == 0 && <[u8; 32]>::from(hash.finalize()) == expected)
+    }
+
+    fn enforce_download_headers(&self) -> Result<()> {
+        ensure!(
+            [
+                "depth",
+                "range",
+                "if",
+                "if-match",
+                "if-none-match",
+                "destination",
+                "overwrite",
+                "accept-encoding",
+                "content-length",
+                "transfer-encoding"
+            ]
+            .into_iter()
+            .all(|name| !self.headers.contains_key(name)),
+            PlatformFailure
+        );
+        Ok(())
+    }
+
     pub fn new(
         host: &str,
         username: &str,
@@ -644,6 +914,25 @@ impl WebDav {
             PlatformFailure
         );
         Ok(true)
+    }
+}
+
+pub(crate) struct DownloadProperties {
+    pub collection: bool,
+    pub resource_id: String,
+    pub etag: String,
+    pub length: Option<u64>,
+    creation_date: String,
+}
+
+impl DownloadProperties {
+    pub(crate) fn strong_validator(&self) -> Option<&str> {
+        (self.etag.len() >= 2
+            && self.etag.starts_with('"')
+            && self.etag.ends_with('"')
+            && !self.etag[1..self.etag.len() - 1].contains('"')
+            && !self.etag.chars().any(char::is_control))
+        .then_some(self.etag.as_str())
     }
 }
 

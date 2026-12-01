@@ -104,21 +104,8 @@ fn make_client(input: ClientOpen) -> Result<HttpClient> {
             && !(input.capture_certificate && input.fingerprint.is_some()),
         "invalid certificate configuration"
     );
-    let mut builder = Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .http1_only()
-        .connect_timeout(Duration::from_secs(30))
-        .read_timeout(Duration::from_secs(300))
-        .timeout(Duration::from_secs(300))
-        .pool_idle_timeout(Duration::from_secs(5))
-        .pool_max_idle_per_host(if input.capture_certificate { 0 } else { 64 })
-        .tls_info(true)
-        .no_gzip()
-        .no_brotli()
-        .no_deflate()
-        .no_zstd();
+    let mut builder =
+        isolated_client().pool_max_idle_per_host(if input.capture_certificate { 0 } else { 64 });
     if input.fingerprint.is_some() || input.capture_certificate {
         builder = builder.use_preconfigured_tls(fingerprint_config(input.fingerprint.as_deref())?);
     }
@@ -129,6 +116,23 @@ fn make_client(input: ClientOpen) -> Result<HttpClient> {
         serial: Mutex::new(()),
         cancel: CancellationToken::new(),
     })
+}
+
+pub(crate) fn isolated_client() -> reqwest::ClientBuilder {
+    Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .http1_only()
+        .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(300))
+        .timeout(Duration::from_secs(300))
+        .pool_idle_timeout(Duration::from_secs(5))
+        .tls_info(true)
+        .no_gzip()
+        .no_brotli()
+        .no_deflate()
+        .no_zstd()
 }
 pub async fn handle(
     method: &str,

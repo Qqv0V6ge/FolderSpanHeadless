@@ -1,3 +1,5 @@
+mod download;
+
 use crate::{
     management::{
         reply::{Reply, ResourceUnavailable},
@@ -141,6 +143,7 @@ pub struct Transport {
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) max_transfers: usize,
     pub(crate) stream_capacity: usize,
+    download: download::DownloadTransport,
 }
 impl Drop for Transport {
     fn drop(&mut self) {
@@ -437,14 +440,7 @@ impl Transport {
                 }
             }
             "accept" => result["accepted"] = json!(self.accept(stream)?),
-            "control-frame" => {
-                self.send(Frame {
-                    kind: 3,
-                    stream: 0,
-                    body: payload,
-                })
-                .await?
-            }
+            "control-frame" => self.browser_control_frame(payload).await?,
             "trailer" => {
                 payload.truncate(PAYLOAD_LIMIT);
                 self.send(Frame {
@@ -561,6 +557,7 @@ fn start(
         bodies: tokio::sync::Mutex::new(receiver),
         changed,
         task: Mutex::new(None),
+        download: download::DownloadTransport::new(options.is_client),
     });
     let read = channel.read.clone();
     let write = channel.write.clone();
@@ -570,6 +567,7 @@ fn start(
     let task = tokio::spawn(async move {
         let reader = async {
             let mut reader = read.lock().await;
+            let mut download_control = download::ControlCursor::default();
             loop {
                 let mut header = [0u8; 9];
                 reader.read_exact(&mut header).await?;
@@ -623,6 +621,12 @@ fn start(
                             )?;
                         }
                     }
+                    3 => {
+                        download_control.receive(&frame.body, true, |reply| {
+                            t.download.control_response(reply)
+                        })?;
+                        emit(&owner, &handle, frame)?;
+                    }
                     4 | 5 => {
                         let route = t.state.lock().unwrap().routes.remove(&stream);
                         if kind == 5 {
@@ -639,7 +643,9 @@ fn start(
                         }
                         drop(route);
                         t.remove(stream, true);
-                        emit(&owner, &handle, frame)?;
+                        if !t.download.stream_response(&frame) {
+                            emit(&owner, &handle, frame)?;
+                        }
                     }
                     6 => {
                         emit(&owner, &handle, frame.clone())?;
@@ -836,6 +842,7 @@ mod cancellation_tests {
             task: Mutex::new(None),
             max_transfers: 1,
             stream_capacity: 1,
+            download: download::DownloadTransport::new(true),
         });
         let copy = t.clone();
         let task = tokio::spawn(async move { copy.data(1, &[1; 100]).await });

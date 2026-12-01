@@ -1,4 +1,5 @@
 use crate::management::{reply::Reply, session::Session, wire::BODY_LIMIT};
+use crate::runtime::access::Access;
 use anyhow::{Context, Result, ensure};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::{
@@ -82,17 +83,35 @@ impl FilePolicy {
         self.check_access(path, session, true)
     }
 
+    pub(crate) fn download_parent(&self, path: &Path, access: &Access) -> Result<(Dir, PathBuf)> {
+        // Publication opens only the parent and commits exclusively at the leaf.
+        self.check_access_with(path, access, None, true, false)?;
+        let (parent, name, _) = open_parent_nofollow(path)?;
+        Ok((parent, name))
+    }
+
     fn check_access(&self, path: &Path, session: &Session, write: bool) -> Result<()> {
+        self.check_access_with(path, &session.access, Some(&session.cache), write, true)
+    }
+
+    fn check_access_with(
+        &self,
+        path: &Path,
+        access: &Access,
+        cache: Option<&Path>,
+        write: bool,
+        check_leaf: bool,
+    ) -> Result<()> {
         if path.as_os_str().is_empty() {
             return Err(denied());
         }
-        let grants = session.access.directories();
+        let grants = access.directories();
         ensure!(grants.is_none() || path.is_absolute(), denied());
         let path = std::path::absolute(path)?;
         if path.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(denied());
         }
-        let own = within(&path, &session.cache);
+        let own = cache.is_some_and(|cache| within(&path, cache));
         if self.private.iter().any(|r| within(&path, r)) && !own {
             return Err(denied());
         }
@@ -143,8 +162,8 @@ impl FilePolicy {
             }
         }
         if let Some(grants) = grants {
-            if own {
-                ensure!(path.starts_with(&session.cache), denied());
+            if let Some(cache) = cache.filter(|_| own) {
+                ensure!(path.starts_with(cache), denied());
             } else {
                 let grant = grants
                     .iter()
@@ -153,7 +172,12 @@ impl FilePolicy {
                     .ok_or_else(denied)?;
                 ensure!(!write || grant.write, denied());
             }
-            verify_scoped_path(&path)?;
+            let checked = if check_leaf {
+                &path
+            } else {
+                path.parent().unwrap_or(&path)
+            };
+            verify_scoped_path(checked)?;
         }
         Ok(())
     }
@@ -765,7 +789,7 @@ fn remove_tree(parent: &Dir, name: &Path, session: &Session) -> Result<()> {
     parent.remove_dir(name)?;
     Ok(())
 }
-fn rename_no_replace(src: &Dir, name: &Path, dst: &Dir, new: &Path) -> Result<()> {
+pub(crate) fn rename_no_replace(src: &Dir, name: &Path, dst: &Dir, new: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::ffi::CString;

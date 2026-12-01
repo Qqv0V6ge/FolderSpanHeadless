@@ -82,8 +82,50 @@ async fn issued_access_is_enforced_on_http_and_websocket() -> Result<()> {
             .as_array()
             .is_some_and(|roots| !roots.is_empty())
     );
+    assert_eq!(
+        full_session["host"]["downloadManager"],
+        json!({"version":1,"destinations":["local","network","device"],"deviceRelay":true,"requestOptions":true,"conflictModes":true,"sourceProbe":true,"maxConnections":16})
+    );
     let session: Value = login(&scoped).await?.error_for_status()?.json().await?;
+    assert!(session["host"]["downloadManager"].is_null());
     let token = session["sessionToken"].as_str().unwrap();
+    let relay = "/api/web-ui/platform/devices/download-relay";
+    let full_token = full_session["sessionToken"].as_str().unwrap();
+    let relay_open = json!({"fingerprint":"0".repeat(64)});
+    assert_eq!(
+        client
+            .post(format!("{base}{relay}"))
+            .header("X-FolderSpan-WebUi-Session", full_token)
+            .header("X-FolderSpan-WebUi-Version", "1")
+            .json(&relay_open)
+            .send()
+            .await?
+            .status(),
+        426
+    );
+    let mut relay_socket = authenticated_socket(address, full_token).await?;
+    let reply = platform_command(
+        &mut relay_socket,
+        1,
+        "POST",
+        relay,
+        serde_json::to_vec(&relay_open)?,
+    )
+    .await?;
+    assert_eq!(reply.header.status, 200);
+    let relay_handle: Value = serde_json::from_slice(&reply.body)?;
+    let relay_handle = relay_handle["relayHandle"].as_str().unwrap();
+    let read_path = format!("{relay}?handle={relay_handle}&operation=read");
+    let reply = platform_command(&mut relay_socket, 2, "GET", &read_path, vec![]).await?;
+    assert_eq!(reply.header.status, 200);
+    assert_eq!(reply.body.first(), Some(&22)); // TLS handshake record
+    assert!(reply.body.len() <= 16 * 1024);
+    let close_path = format!("{relay}?handle={relay_handle}");
+    let reply = platform_command(&mut relay_socket, 3, "DELETE", &close_path, vec![]).await?;
+    assert_eq!(reply.header.status, 204);
+    let reply = platform_command(&mut relay_socket, 4, "GET", &read_path, vec![]).await?;
+    assert_eq!(reply.header.status, 409);
+    relay_socket.close(None).await?;
     assert_eq!(session["host"]["roots"][0]["path"], json!(share));
     assert_eq!(session["host"]["roots"][1]["path"], json!(readonly));
     assert_eq!(session["host"]["roots"].as_array().unwrap().len(), 2);
@@ -218,6 +260,263 @@ async fn issued_access_is_enforced_on_http_and_websocket() -> Result<()> {
     ws.close(None).await?;
     assert_eq!(std::fs::read(readonly.join("letter"))?, b"read-only");
     assert!(!readonly.join("moved").exists());
+    cancel.cancel();
+    serving.await??;
+    Ok(())
+}
+
+type ManagementSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn authenticated_socket(
+    address: std::net::SocketAddr,
+    token: &str,
+) -> Result<ManagementSocket> {
+    let (mut socket, _) =
+        tokio_tungstenite::connect_async(format!("ws://{address}/api/web-ui/socket")).await?;
+    let mut packet = Packet::new("auth");
+    packet.header.token = token.into();
+    socket
+        .send(Message::Binary(packet.encode()?.into()))
+        .await?;
+    let ready = timeout(std::time::Duration::from_secs(5), socket.next())
+        .await?
+        .unwrap()?;
+    assert_eq!(
+        Packet::decode(&ready.into_data())?.header.kind,
+        "authenticated"
+    );
+    Ok(socket)
+}
+
+async fn download_command(
+    socket: &mut ManagementSocket,
+    id: i64,
+    method: &str,
+    suffix: &str,
+    body: Value,
+    status: u16,
+) -> Result<Value> {
+    let path = format!("/api/web-ui/platform/downloads{suffix}");
+    let payload = if body.is_null() {
+        vec![]
+    } else {
+        serde_json::to_vec(&body)?
+    };
+    let response = platform_command(socket, id, method, &path, payload).await?;
+    assert_eq!(response.header.status, status, "{method} {suffix}");
+    let clear = String::from_utf8(response.body)?;
+    assert!(
+        !clear.contains("fake-token")
+            && !clear.contains("fake-cookie")
+            && !clear.contains("admission_digest")
+    );
+    Ok(serde_json::from_str(&clear)?)
+}
+
+async fn platform_command(
+    socket: &mut ManagementSocket,
+    id: i64,
+    method: &str,
+    path: &str,
+    body: Vec<u8>,
+) -> Result<Packet> {
+    let mut packet = Packet::new("request");
+    packet.header.id = id;
+    packet.header.method = method.into();
+    packet.header.path = path.into();
+    packet.body = body;
+    socket
+        .send(Message::Binary(packet.encode()?.into()))
+        .await?;
+    let message = timeout(std::time::Duration::from_secs(5), socket.next())
+        .await?
+        .unwrap()?;
+    let response = Packet::decode(&message.into_data())?;
+    assert_eq!(response.header.id, id);
+    Ok(response)
+}
+
+#[tokio::test]
+async fn download_admission_obeys_session_scope_and_survives_reconnect() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let root = canonical_path(root.path())?;
+    let data = root.join("private");
+    let web = root.join("web");
+    let dest = root.join("writable");
+    let readonly = dest.join("readonly");
+    for path in [&data, &web, &readonly] {
+        std::fs::create_dir_all(path)?;
+    }
+    let mut keys = Credentials::load(&data)?;
+    let owner_key = keys.add(
+        "Download owner".into(),
+        Access::Scoped {
+            features: BTreeSet::from([Feature::OutboundHttp]),
+            directories: vec![
+                DirectoryGrant {
+                    path: dest.clone(),
+                    write: true,
+                },
+                DirectoryGrant {
+                    path: readonly.clone(),
+                    write: false,
+                },
+            ],
+        },
+    )?;
+    let other_key = keys.add("Different owner".into(), Access::Full)?;
+    let blocked_key = keys.add(
+        "File-only".into(),
+        Access::Scoped {
+            features: BTreeSet::new(),
+            directories: vec![DirectoryGrant {
+                path: dest.clone(),
+                write: true,
+            }],
+        },
+    )?;
+    keys.save(&data)?;
+    let host = server::App::new(
+        Config {
+            data_dir: data.clone(),
+            settings: Settings {
+                web_root: web,
+                bind_address: Some("127.0.0.1".parse()?),
+                port: 0,
+                allowed_origins: String::new(),
+            },
+        },
+        Credentials::load(&data)?,
+    )?;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let addr = listener.local_addr()?;
+    let cancel = CancellationToken::new();
+    let serving = tokio::spawn(server::serve(listener, host, cancel.clone()));
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    async fn login(
+        client: &reqwest::Client,
+        addr: std::net::SocketAddr,
+        secret: &str,
+    ) -> Result<String> {
+        let value: Value = client
+            .post(format!("http://{addr}/api/web-ui/login"))
+            .json(&json!({"secret":secret,"protocolVersion":wire::VERSION}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        Ok(value["sessionToken"].as_str().unwrap().into())
+    }
+    let mut owner = authenticated_socket(addr, &login(&client, addr, &owner_key).await?).await?;
+    let mut other = authenticated_socket(addr, &login(&client, addr, &other_key).await?).await?;
+    let mut blocked =
+        authenticated_socket(addr, &login(&client, addr, &blocked_key).await?).await?;
+    let request = |directory: &Path, id: &str, url: &str| {
+        json!({
+            "requestId": id, "startImmediately": false,
+            "target": {"endpoint":{"kind":"local"},"directory":directory,"file_name":"sample.zip"},
+            "source": {"url":url,"cookie":"auth=fake-cookie"}
+        })
+    };
+    let input = request(&dest, "req-a", "https://example.org/file?token=fake-token");
+    download_command(&mut blocked, 1, "GET", "", Value::Null, 403).await?;
+    download_command(
+        &mut owner,
+        1,
+        "POST",
+        "",
+        request(&readonly, "ro", "https://example.org/file"),
+        403,
+    )
+    .await?;
+    download_command(
+        &mut owner,
+        2,
+        "POST",
+        "",
+        request(&dest, "blocked-source", "http://127.0.0.1/file"),
+        400,
+    )
+    .await?;
+    let first = download_command(&mut owner, 3, "POST", "", input.clone(), 200).await?;
+    let id = first["id"].as_str().unwrap();
+    assert_eq!(first["progress"]["state"], "waiting_to_start");
+    assert_eq!(
+        download_command(&mut owner, 4, "POST", "", input.clone(), 200).await?,
+        first
+    );
+    download_command(
+        &mut owner,
+        5,
+        "POST",
+        "",
+        request(&dest, "req-a", "https://example.org/different"),
+        409,
+    )
+    .await?;
+    let task = format!("/{id}");
+    download_command(&mut other, 1, "GET", &task, Value::Null, 404).await?;
+    download_command(
+        &mut other,
+        2,
+        "POST",
+        &format!("{task}/cancel"),
+        Value::Null,
+        404,
+    )
+    .await?;
+    assert_eq!(
+        download_command(&mut other, 3, "GET", "", Value::Null, 200).await?["tasks"],
+        json!([])
+    );
+    owner.close(None).await?;
+
+    let mut owner = authenticated_socket(addr, &login(&client, addr, &owner_key).await?).await?;
+    assert_eq!(
+        download_command(&mut owner, 1, "POST", "", input, 200).await?,
+        first
+    );
+    download_command(
+        &mut owner,
+        2,
+        "POST",
+        "",
+        request(&dest, "req-b", "https://example.org/file"),
+        200,
+    )
+    .await?;
+    let page = download_command(&mut owner, 3, "GET", "?limit=1", Value::Null, 200).await?;
+    let after = page["nextAfter"].as_str().unwrap();
+    let next = download_command(
+        &mut owner,
+        4,
+        "GET",
+        &format!("?limit=1&after={after}"),
+        Value::Null,
+        200,
+    )
+    .await?;
+    assert_ne!(page["tasks"][0]["id"], next["tasks"][0]["id"]);
+    assert!(next["nextAfter"].is_null());
+    assert_eq!(
+        download_command(
+            &mut owner,
+            5,
+            "POST",
+            &format!("{task}/cancel"),
+            Value::Null,
+            200
+        )
+        .await?["progress"]["state"],
+        "cancelled"
+    );
+    assert!(!data.join("downloads").join(id).join("source.bin").exists());
+    assert!(!dest.join("sample.zip").exists());
+    owner.close(None).await?;
+    other.close(None).await?;
+    blocked.close(None).await?;
     cancel.cancel();
     serving.await??;
     Ok(())

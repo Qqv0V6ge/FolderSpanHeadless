@@ -19,6 +19,12 @@ pub struct Connection {
 pub async fn serve(listener: TcpListener, app: Arc<App>, cancel: CancellationToken) -> Result<()> {
     let tls = tokio_rustls::TlsAcceptor::from(app.identity.server.clone());
     let router = router(app.clone());
+    let download_cancel = cancel.child_token();
+    let downloads = tokio::spawn({
+        let app = app.clone();
+        let cancel = download_cancel.clone();
+        async move { app.run_download_queue(&cancel).await }
+    });
     let slots = Arc::new(tokio::sync::Semaphore::new(256));
     let mut jobs = JoinSet::new();
     let mut reaper = interval(Duration::from_secs(5));
@@ -51,7 +57,9 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, cancel: CancellationTok
             }
         }
     };
+    download_cancel.cancel();
     app.close().await;
+    downloads.await?;
     jobs.abort_all();
     while jobs.join_next().await.is_some() {}
     result

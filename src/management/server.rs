@@ -1,5 +1,6 @@
 mod assets;
 mod connection;
+mod download_commands;
 mod http;
 mod websocket;
 
@@ -14,8 +15,9 @@ use crate::{
         session::{MAX_SESSIONS, REQUEST_LIMIT, Session},
     },
     runtime::{
-        access::{Access, Credentials, Feature},
+        access::{Credentials, Feature, Key},
         config::Config,
+        downloads::DownloadStore,
     },
     storage::files::FilePolicy,
 };
@@ -34,6 +36,8 @@ pub struct App {
     pub files: Arc<FilePolicy>,
     pub identity: crate::network::tls::Identity,
     pub storage: Arc<crate::storage::accounts::Storage>,
+    pub downloads: Arc<DownloadStore>,
+    download_source: crate::network::download_source::DownloadSourceClient,
     socket_slots: Arc<tokio::sync::Semaphore>,
     credentials: Credentials,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
@@ -51,9 +55,12 @@ impl App {
         let private = vec![config.data_dir.clone(), desktop];
         let identity = crate::network::tls::Identity::load(&config.data_dir)?;
         let storage = crate::storage::accounts::Storage::load(&config.data_dir)?;
+        let downloads = Arc::new(DownloadStore::load(&config.data_dir)?);
         Ok(Arc::new(Self {
             identity,
             storage,
+            downloads,
+            download_source: crate::network::download_source::DownloadSourceClient::new()?,
             socket_slots: Arc::new(tokio::sync::Semaphore::new(256)),
             files: Arc::new(FilePolicy { private }),
             config,
@@ -62,11 +69,15 @@ impl App {
             sessions: Mutex::new(HashMap::new()),
         }))
     }
-    fn create_session(&self, access: Access) -> Result<Arc<Session>> {
+    fn create_session(&self, key: &Key) -> Result<Arc<Session>> {
         self.reap();
         let mut sessions = self.sessions.lock().unwrap();
         ensure!(sessions.len() < MAX_SESSIONS, "session capacity reached");
-        let session = Session::with_access(&self.config.data_dir, access)?;
+        let session = Session::with_access(
+            &self.config.data_dir,
+            key.access.clone(),
+            Some(key.id.clone()),
+        )?;
         session.own(session.cache.clone())?;
         sessions.insert(session.token.clone(), session.clone());
         Ok(session)
@@ -99,6 +110,25 @@ impl App {
             }
         });
     }
+    async fn run_download_queue(&self, cancel: &tokio_util::sync::CancellationToken) {
+        let sources = self
+            .download_source
+            .run_queue(&self.downloads, cancel, |owner| {
+                self.credentials
+                    .keys()
+                    .iter()
+                    .any(|key| key.id == owner && key.access.allows(Feature::OutboundHttp))
+            });
+        let deliveries =
+            self.downloads
+                .clone()
+                .run_local_deliveries(&self.config.data_dir, &self.files, cancel);
+        let network = self
+            .downloads
+            .run_remote_deliveries(&self.credentials, cancel);
+        tokio::join!(sources, deliveries, network);
+    }
+
     pub async fn close(&self) {
         let sessions = self
             .sessions
@@ -132,7 +162,7 @@ impl App {
             .next()
             .unwrap_or_default();
         let required = match group {
-            "http" => Some(Feature::OutboundHttp),
+            "http" | "downloads" => Some(Feature::OutboundHttp),
             "networks" | "storage" => Some(Feature::Storage),
             "devices" => Some(Feature::Devices),
             "files" | "listeners" | "compression" | "resources" => None,
@@ -156,6 +186,30 @@ impl App {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
                 r=crate::management::compression::handle(method,path,body,&session)=>r.unwrap_or_else(Reply::from_error),
             };
+        }
+        if group == "downloads" {
+            let _permit = permit;
+            if path == "/api/web-ui/platform/downloads/probe" {
+                return tokio::select! {
+                    _ = session.cancel.cancelled() => Reply::error(401, "unauthorized", "session expired"),
+                    reply = download_commands::probe_source(
+                        &self.download_source, method, body, &session, allows_credentials,
+                    ) => reply,
+                };
+            }
+            return download_commands::handle(
+                &self.downloads,
+                &self.files,
+                method,
+                path,
+                body,
+                download_commands::DestinationAccess {
+                    session: &session,
+                    allows_credentials,
+                    storage: Some(&self.storage),
+                },
+            )
+            .await;
         }
         if path.starts_with("/api/web-ui/platform/http/") {
             let _permit = permit;
@@ -207,6 +261,13 @@ impl App {
             return tokio::select! {
                 _ = session.cancel.cancelled() => Reply::error(401, "unauthorized", "session expired"),
                 result = crate::network::peer::official_signaling::handle(method, operation, query, &body, &session) => result.unwrap_or_else(Reply::from_error),
+            };
+        }
+        if path.split('?').next() == Some(crate::network::peer::devices::download_relay::PATH) {
+            let _permit = permit;
+            return tokio::select! {
+                _ = session.cancel.cancelled() => Reply::error(401, "unauthorized", "session expired"),
+                result = crate::network::peer::devices::download_relay::handle(method, path, body, &session, allows_credentials) => result.unwrap_or_else(Reply::from_error),
             };
         }
         if path.starts_with("/api/web-ui/platform/devices/") {
@@ -277,6 +338,25 @@ impl App {
         // The browser selects the most specific rule. FilePolicy enforces the same session boundary.
         sensitive_paths
             .push(json!({"path":s.cache,"sensitivity":"none","category":"","descendants":true}));
+        let download_manager = s.access.allows(Feature::OutboundHttp).then(|| {
+            let local_write = s
+                .access
+                .directories()
+                .is_none_or(|grants| grants.iter().any(|grant| grant.write));
+            let mut destinations = Vec::new();
+            if local_write {
+                destinations.push("local");
+            }
+            if s.access.allows(Feature::Storage) {
+                destinations.push("network");
+            }
+            let device_relay = s.access.allows(Feature::Devices);
+            if device_relay {
+                destinations.push("device");
+            }
+            json!({"version":1, "destinations":destinations, "deviceRelay":device_relay, "requestOptions":true,
+                "conflictModes": true, "sourceProbe": true, "maxConnections": crate::downloads::MAX_DOWNLOAD_CONNECTIONS})
+        });
         #[cfg(feature = "pro")]
         let signaling_gateway = crate::network::peer::official_signaling::GATEWAY;
         #[cfg(not(feature = "pro"))]
@@ -285,7 +365,7 @@ impl App {
             "cache":s.cache,"app":app,"roots":roots,
             "interfaces":interfaces(),"fingerprint":self.identity.fingerprint,"publicKey":self.identity.public_key,"compressionCodecs":[0,1],
             "deviceCertificatePem":self.identity.certificate_pem,
-            "officialSignalingGateway":signaling_gateway,
+            "officialSignalingGateway":signaling_gateway,"downloadManager":download_manager,
             "caseInsensitive":cfg!(any(windows,target_os="macos")),
             "sensitivePaths":sensitive_paths,
             "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|crate::runtime::config::DISPLAY_NAME.to_owned())})

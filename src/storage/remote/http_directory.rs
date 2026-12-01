@@ -58,14 +58,16 @@ pub(crate) fn raw_path_safe(value: &str) -> bool {
         })
 }
 pub(crate) fn client() -> Result<Client> {
-    Ok(Client::builder()
+    Ok(client_builder().timeout(Duration::from_secs(300)).build()?)
+}
+
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(300))
         .http1_only()
-        .build()?)
 }
 fn failure(message: &'static str) -> anyhow::Error {
     ResourceUnavailable(message).into()

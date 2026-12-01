@@ -240,7 +240,7 @@ fn cancelled(cancel: &CancellationToken) -> Result<()> {
     );
     Ok(())
 }
-fn hash_file(mut file: std::fs::File, cancel: &CancellationToken) -> Result<String> {
+pub(super) fn hash_file(mut file: std::fs::File, cancel: &CancellationToken) -> Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Seek, SeekFrom};
     file.seek(SeekFrom::Start(0))?;
