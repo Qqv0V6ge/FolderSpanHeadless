@@ -223,18 +223,16 @@ async fn http(
         Reply::error(404, "not_found", "not found")
     };
     let mut r = result.into_response();
-    if management {
-        if let Some(origin) = parts.headers.get("origin") {
-            r.headers_mut()
-                .insert("access-control-allow-origin", origin.clone());
-            r.headers_mut().insert("vary", "Origin".parse().unwrap());
-            r.headers_mut().insert(
+    if management && let Some(origin) = parts.headers.get("origin") {
+        r.headers_mut()
+            .insert("access-control-allow-origin", origin.clone());
+        r.headers_mut().insert("vary", "Origin".parse().unwrap());
+        r.headers_mut().insert(
                 "access-control-expose-headers",
                 "Content-Range, Accept-Ranges, Content-Length, X-FolderSpan-End, X-FolderSpan-Size, X-FolderSpan-Device-Feedback-Timing, X-FolderSpan-Host-Time"
                     .parse()
                     .unwrap(),
             );
-        }
     }
     r
 }

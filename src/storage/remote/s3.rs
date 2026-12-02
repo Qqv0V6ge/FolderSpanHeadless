@@ -800,15 +800,15 @@ impl S3 {
                 Ok(true)
             } => result,
         };
-        if result.is_err() {
-            if let Some(id) = upload_id {
-                // Cleanup only the uncommitted multipart ID; never delete or replay an uncertain object write.
-                let _ = tokio::time::timeout(
-                    Duration::from_secs(10),
-                    self.send(Method::DELETE, Some(&key), &[("uploadId", &id)]),
-                )
-                .await;
-            }
+        if result.is_err()
+            && let Some(id) = upload_id
+        {
+            // Cleanup only the uncommitted multipart ID; never delete or replay an uncertain object write.
+            let _ = tokio::time::timeout(
+                Duration::from_secs(10),
+                self.send(Method::DELETE, Some(&key), &[("uploadId", &id)]),
+            )
+            .await;
         }
         result
     }

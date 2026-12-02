@@ -819,12 +819,12 @@ impl<'a> Vault<'a> {
         if record.kind == Kind::File {
             self.verify_object(record).await?;
         }
-        if let Some(head) = confirmed.head(&record.entry_id)? {
-            if head.kind != Kind::Delete {
-                confirmed
-                    .path(head)
-                    .map_err(|_| unavailable("invalid published content hierarchy"))?;
-            }
+        if let Some(head) = confirmed.head(&record.entry_id)?
+            && head.kind != Kind::Delete
+        {
+            confirmed
+                .path(head)
+                .map_err(|_| unavailable("invalid published content hierarchy"))?;
         }
         if record.kind != Kind::Delete {
             ensure!(

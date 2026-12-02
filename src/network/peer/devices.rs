@@ -318,12 +318,11 @@ pub async fn handle(
             socket.set_broadcast(true)?;
             let mut destinations = HashSet::from([Ipv4Addr::BROADCAST]);
             for interface in if_addrs::get_if_addrs()? {
-                if !interface.ip().is_loopback() {
-                    if let if_addrs::IfAddr::V4(address) = interface.addr {
-                        if let Some(broadcast) = address.broadcast {
-                            destinations.insert(broadcast);
-                        }
-                    }
+                if !interface.ip().is_loopback()
+                    && let if_addrs::IfAddr::V4(address) = interface.addr
+                    && let Some(broadcast) = address.broadcast
+                {
+                    destinations.insert(broadcast);
                 }
             }
             for destination in destinations {

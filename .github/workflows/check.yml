@@ -31,8 +31,8 @@ jobs:
       - name: Install pinned Rust
         shell: bash
         run: |
-          rustup toolchain install 1.88.0 --profile minimal --component rustfmt,clippy
-          rustup default 1.88.0
+          rustup toolchain install 1.89.0 --profile minimal --component rustfmt,clippy
+          rustup default 1.89.0
           rustup target add ${{ matrix.target }}
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings

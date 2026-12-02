@@ -2,9 +2,10 @@ use crate::runtime::config::{private_directory, random_id, write_private};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rsa::{
-    RsaPrivateKey, RsaPublicKey,
+    PrivateKey, PublicKey,
     pkcs1v15::{Signature, SigningKey, VerifyingKey},
     pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey},
+    sha2::{Digest, Sha256},
     signature::{SignatureEncoding, Signer, Verifier},
 };
 use rustls::{
@@ -12,7 +13,6 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};
 use zeroize::Zeroizing;
 
@@ -36,7 +36,7 @@ pub struct Identity {
     pub public_key: String,
     pub certificate_pem: String,
     pub device_id: String,
-    key: RsaPrivateKey,
+    key: SigningKey<Sha256>,
 }
 impl Identity {
     pub fn certificate_status(data: &Path) -> Result<Option<CertificateStatus>> {
@@ -87,7 +87,7 @@ impl Identity {
             ensure!(stored.version == 1, "unsupported TLS identity version");
             stored
         } else {
-            let key = RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048)?;
+            let key = PrivateKey::new(&mut rand10::rngs::SysRng, 2048)?;
             let der = key.to_pkcs8_der()?;
             let pkcs8 = PrivatePkcs8KeyDer::from(der.as_bytes().to_vec());
             let pair =
@@ -120,13 +120,15 @@ impl Identity {
             stored
         };
         let key_der = Zeroizing::new(STANDARD.decode(&stored.private_key)?);
-        let key = RsaPrivateKey::from_pkcs8_der(&key_der)?;
+        let key = PrivateKey::from_pkcs8_der(&key_der)?;
         let cert = STANDARD.decode(&stored.certificate)?;
         let certificate_pem = format!(
             "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
             stored.certificate,
         );
-        let public_key = RsaPublicKey::from(&key).to_public_key_pem(rsa::pkcs8::LineEnding::LF)?;
+        let public_key = key
+            .to_public_key()
+            .to_public_key_pem(rsa::pkcs8::LineEnding::LF)?;
         let fingerprint = hex::encode_upper(Sha256::digest(&cert));
         let mut config = ServerConfig::builder()
             .with_no_client_auth()
@@ -141,15 +143,11 @@ impl Identity {
             public_key,
             certificate_pem,
             device_id: stored.device_id,
-            key,
+            key: SigningKey::new(key),
         })
     }
     pub fn sign(&self, payload: &[u8]) -> String {
-        STANDARD.encode(
-            SigningKey::<Sha256>::new(self.key.clone())
-                .sign(payload)
-                .to_bytes(),
-        )
+        STANDARD.encode(self.key.sign(payload).to_bytes())
     }
     pub(crate) fn public_key_from_certificate(pem: &[u8]) -> Option<String> {
         if pem.len() > 8192 {
@@ -160,7 +158,7 @@ impl Identity {
             return None;
         }
         let certificate = pem.parse_x509().ok()?;
-        RsaPublicKey::from_public_key_der(certificate.public_key().raw)
+        PublicKey::from_public_key_der(certificate.public_key().raw)
             .ok()?
             .to_public_key_pem(rsa::pkcs8::LineEnding::LF)
             .ok()
@@ -168,7 +166,7 @@ impl Identity {
     pub fn verify(key: &str, payload: &[u8], signature: &str) -> bool {
         let result = (|| -> Result<()> {
             ensure!(key.len() <= 16 * 1024, "public key too large");
-            let key = RsaPublicKey::from_public_key_pem(key)?;
+            let key = PublicKey::from_public_key_pem(key)?;
             let sig = Signature::try_from(STANDARD.decode(signature)?.as_slice())?;
             VerifyingKey::<Sha256>::new(key).verify(payload, &sig)?;
             Ok(())
@@ -206,7 +204,21 @@ mod tests {
         let signature = a.sign(b"hello");
         assert!(Identity::verify(&b.public_key, b"hello", &signature));
         assert!(!Identity::verify(&b.public_key, b"changed", &signature));
-        std::fs::write(d.path().join("tls-identity/identity.json"), b"broken").unwrap();
+
+        let path = d.path().join("tls-identity/identity.json");
+        let saved = Zeroizing::new(std::fs::read(&path).unwrap());
+        let stored: StoredIdentity = serde_json::from_slice(&saved).unwrap();
+        let key_der = Zeroizing::new(STANDARD.decode(stored.private_key).unwrap());
+        let ring_key = ring::signature::RsaKeyPair::from_pkcs8(&key_der).unwrap();
+        assert_eq!(ring_key.public().modulus_len(), 256);
+        ring::signature::UnparsedPublicKey::new(
+            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+            ring_key.public(),
+        )
+        .verify(b"hello", &STANDARD.decode(signature).unwrap())
+        .unwrap();
+
+        std::fs::write(path, b"broken").unwrap();
         assert!(Identity::certificate_status(d.path()).is_err());
         assert!(Identity::load(d.path()).is_err());
     }

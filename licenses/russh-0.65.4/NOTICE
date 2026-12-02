@@ -1,0 +1,9 @@
+russh 0.65.4: unmodified published crate, source archive SHA-256 569d8c45e20c123af2fc5ecb4803fde0a98572449ba4c24ed97741d7b02fedf7.
+License text: https://raw.githubusercontent.com/warp-tech/russh/4977b1afba8802137ac93f3e2c8bf916c35f437c/LICENSE.txt
+Source: https://crates.io/api/v1/crates/russh/0.65.4/download
+VCS hint: 4977b1afba8802137ac93f3e2c8bf916c35f437c, dirty=False.
+
+Original source copyright notices:
+// Copyright 2016 Pierre-Étienne Meunier
+
+Declared authors: Pierre-Étienne Meunier <pe@pijul.org>

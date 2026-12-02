@@ -80,7 +80,7 @@ python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.
 
 ## 源码构建
 
-安装 Rust 1.88.0 后执行以下命令构建普通版宿主。可执行文件位于 `target/release/`，网页由上述工作流单独构建。
+安装 Rust 1.89.0 后执行以下命令构建普通版宿主。可执行文件位于 `target/release/`，网页由上述工作流单独构建。
 
 ```bash
 git clone https://github.com/Qqv0V6ge/FolderSpanHeadless.git
@@ -115,7 +115,7 @@ Download a standard JS or Wasm portable archive from a successful run of [Packag
 
 Extract the archive and run `./folderspan-headless` (`.\folderspan-headless.exe` on Windows) in an interactive terminal. On first setup, open menu `6` to create and save a Web access key, then open menu `1` to start the service. Open the displayed address and sign in with the saved key. Set up the key under the same system user and data directory before running unattended.
 
-Build the standard host with Rust 1.88.0 and `cargo build --release --locked`. Use `--web-root` to select the companion `web-ui/` directory and set `FOLDERSPAN_WEB_UI_ALLOWED_ORIGINS` for a separately hosted frontend. Verify companion files against the lock generated during packaging with `python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.lock.json`. Developers with access to the private Rust implementation can check it out under `pro/` and build with `--features pro`.
+Build the standard host with Rust 1.89.0 and `cargo build --release --locked`. Use `--web-root` to select the companion `web-ui/` directory and set `FOLDERSPAN_WEB_UI_ALLOWED_ORIGINS` for a separately hosted frontend. Verify companion files against the lock generated during packaging with `python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.lock.json`. Developers with access to the private Rust implementation can check it out under `pro/` and build with `--features pro`.
 
 ### Download manager
 

@@ -425,18 +425,17 @@ impl Transport {
                     .pending
                     .remove(&stream)
                     .context("unknown pending stream")?;
-                if !sent {
-                    if let Err(error) = self
+                if !sent
+                    && let Err(error) = self
                         .send(Frame {
                             kind: 2,
                             stream,
                             body: payload,
                         })
                         .await
-                    {
-                        self.remove(stream, false);
-                        return Err(error);
-                    }
+                {
+                    self.remove(stream, false);
+                    return Err(error);
                 }
             }
             "accept" => result["accepted"] = json!(self.accept(stream)?),
@@ -588,15 +587,15 @@ fn start(
                     2 => {
                         if t.accept(stream)? {
                             use prost::Message;
-                            if let Ok(open) = StreamOpen::decode(frame.body.as_slice()) {
-                                if matches!(open.kind.as_str(), "Write" | "ArchiveWrite") {
-                                    t.state
-                                        .lock()
-                                        .unwrap()
-                                        .routes
-                                        .entry(stream)
-                                        .or_insert_with(|| watch::channel(Route::Pending).0);
-                                }
+                            if let Ok(open) = StreamOpen::decode(frame.body.as_slice())
+                                && matches!(open.kind.as_str(), "Write" | "ArchiveWrite")
+                            {
+                                t.state
+                                    .lock()
+                                    .unwrap()
+                                    .routes
+                                    .entry(stream)
+                                    .or_insert_with(|| watch::channel(Route::Pending).0);
                             }
                             emit(&owner, &handle, frame)?;
                         } else {
@@ -629,16 +628,14 @@ fn start(
                     }
                     4 | 5 => {
                         let route = t.state.lock().unwrap().routes.remove(&stream);
-                        if kind == 5 {
-                            if let Some(route) = &route {
-                                let target = route.borrow().clone();
-                                if let Route::Active(input, _) = target {
-                                    let _ = input
-                                        .send(
-                                            Err(ResourceUnavailable("device stream reset").into()),
-                                        )
-                                        .await;
-                                }
+                        if kind == 5
+                            && let Some(route) = &route
+                        {
+                            let target = route.borrow().clone();
+                            if let Route::Active(input, _) = target {
+                                let _ = input
+                                    .send(Err(ResourceUnavailable("device stream reset").into()))
+                                    .await;
                             }
                         }
                         drop(route);

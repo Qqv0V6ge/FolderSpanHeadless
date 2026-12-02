@@ -36,10 +36,10 @@ struct Resource {
 }
 impl Resource {
     fn shutdown(&mut self) -> Option<tokio::task::JoinHandle<()>> {
-        if self.abort_task {
-            if let Some(task) = &self.wait {
-                task.abort();
-            }
+        if self.abort_task
+            && let Some(task) = &self.wait
+        {
+            task.abort();
         }
         if let Some(close) = self.close.take() {
             close();
