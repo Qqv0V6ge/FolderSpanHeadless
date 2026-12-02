@@ -352,10 +352,9 @@ impl Stages {
                     .ok()
                     .as_deref()
                     == Some(registration.identity.as_str())
+                && let Ok((parent, name, _)) = files::open_parent_nofollow(&path)
             {
-                if let Ok((parent, name, _)) = files::open_parent_nofollow(&path) {
-                    let _ = parent.remove_file(name);
-                }
+                let _ = parent.remove_file(name);
             }
         }
         self.cipher.clear();

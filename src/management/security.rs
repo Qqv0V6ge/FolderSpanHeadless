@@ -27,10 +27,10 @@ fn origin(value: &str) -> Option<String> {
         authority.split(':').next()?
     };
     let parsed = u.host_str()?.trim_start_matches('[').trim_end_matches(']');
-    if let Ok(IpAddr::V4(ip)) = parsed.parse::<IpAddr>() {
-        if raw != ip.to_string() {
-            return None;
-        }
+    if let Ok(IpAddr::V4(ip)) = parsed.parse::<IpAddr>()
+        && raw != ip.to_string()
+    {
+        return None;
     }
     Some(u.origin().ascii_serialization())
 }
