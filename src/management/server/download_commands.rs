@@ -575,16 +575,14 @@ mod tests {
     #[tokio::test]
     async fn submitting_and_replacing_source_require_protected_transport() -> Result<()> {
         let directory = tempfile::tempdir()?;
-        let downloads = DownloadStore::load(directory.path())?;
+        let root = crate::config::canonical_path(directory.path())?;
+        let downloads = DownloadStore::load(&root)?;
         let files = FilePolicy { private: vec![] };
-        let session = Session::with_access(
-            directory.path(),
-            crate::access::Access::Full,
-            Some("owner".into()),
-        )?;
+        let session =
+            Session::with_access(&root, crate::access::Access::Full, Some("owner".into()))?;
         let body = serde_json::to_vec(&serde_json::json!({
             "requestId":"req", "startImmediately":false,
-            "target":{"endpoint":{"kind":"local"},"directory":directory.path(),"file_name":"sample.zip"},
+            "target":{"endpoint":{"kind":"local"},"directory":root,"file_name":"sample.zip"},
             "source":{"url":"https://example.org/file"}
         }))?;
         assert_eq!(
@@ -603,7 +601,12 @@ mod tests {
         );
         assert!(downloads.list_after("owner", "", 1).is_empty());
         let accepted = handle(&downloads, &files, "POST", ROOT, body, &session, true).await;
-        assert_eq!(accepted.status, 200);
+        assert_eq!(
+            accepted.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&accepted.body)
+        );
         let status: serde_json::Value = serde_json::from_slice(&accepted.body)?;
         let id = status["id"].as_str().unwrap();
         let source = format!("{ROOT}/{id}/source");

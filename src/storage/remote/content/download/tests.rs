@@ -150,7 +150,7 @@ fn access(handle: &str, config: &Value) -> Result<DownloadContentAccess> {
 async fn encrypted_download_rebinds_to_the_original_location_and_verifies_a_lost_commit()
 -> Result<()> {
     let data = tempfile::tempdir()?;
-    let root = data.path();
+    let root = &crate::config::canonical_path(data.path())?;
     let store = Storage::load(root)?;
     let session = Session::new(root)?;
     let handle = new_handle(&session, &store, root)?;

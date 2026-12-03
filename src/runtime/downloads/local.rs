@@ -770,22 +770,17 @@ mod tests {
                 .is_err()
         );
         assert!(!fixture.destination.join("sample.zip").exists());
-        let (replacement, _) = fixture.parent()?;
+        // Keep only the identity so the Windows directory handle cannot block removal.
+        let replacement_identity = directory_identity(&fixture.parent()?.0)?;
         assert!(
             store
-                .authorize_local_destination(
-                    &fixture.owner,
-                    &id,
-                    directory_identity(&replacement)?,
-                    None
-                )
+                .authorize_local_destination(&fixture.owner, &id, replacement_identity, None)
                 .is_err()
         );
         fs::remove_dir(&fixture.destination)?;
         fs::rename(&moved, &fixture.destination)?;
 
-        let (original, _) = fixture.parent()?;
-        let identity = directory_identity(&original)?;
+        let identity = directory_identity(&fixture.parent()?.0)?;
         fixture.change_grant(false)?;
         store.authorize_local_destination(&fixture.owner, &id, identity, None)?;
         assert!(

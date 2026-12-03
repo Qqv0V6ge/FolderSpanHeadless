@@ -55,15 +55,7 @@ async fn serve(
     let mut stage = None::<(i32, Publication, Vec<u8>)>;
     loop {
         let mut header = [0u8; 9];
-        if let Err(error) = stream.read_exact(&mut header).await {
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
-            ) {
-                return Ok(());
-            }
-            return Err(error.into());
-        }
+        stream.read_exact(&mut header).await?;
         let length = u32::from_le_bytes(header[5..].try_into()?) as usize;
         let mut packet = header.to_vec();
         packet.resize(header.len() + length, 0);
@@ -265,17 +257,26 @@ async fn device_download_transfers_in_rust_and_rechecks_the_original_peer_after_
     let identity = Identity::load(root.path())?;
     let mut server_tls = (*identity.server).clone();
     server_tls.alpn_protocols = vec![devices::ALPN.to_vec()];
+    server_tls.send_tls13_tickets = 0;
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_tls));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let remote = Arc::new(Remote::default());
+    let finished = CancellationToken::new();
     let server = tokio::spawn({
         let remote = remote.clone();
+        let finished = finished.clone();
         async move {
-            for _ in 0..3 {
+            // The unpinned client never sends a download frame.
+            let (socket, _) = listener.accept().await?;
+            let _unpinned = acceptor.accept(socket).await?;
+            for _ in 0..2 {
                 let (socket, _) = listener.accept().await?;
                 let stream = acceptor.accept(socket).await?;
-                serve(stream, remote.clone()).await?;
+                tokio::select! {
+                    _ = finished.cancelled() => break,
+                    result = serve(stream, remote.clone()) => result?,
+                }
             }
             Ok::<_, anyhow::Error>(())
         }
@@ -371,7 +372,8 @@ async fn device_download_transfers_in_rust_and_rechecks_the_original_peer_after_
         remote.final_file.lock().unwrap().as_deref(),
         Some(payload.as_slice())
     );
-    renewed.close();
+    finished.cancel();
     tokio::time::timeout(std::time::Duration::from_secs(5), server).await???;
+    renewed.close();
     Ok(())
 }
