@@ -128,3 +128,9 @@ The host retains accepted tasks and verified source files. It can deliver to a h
 If the interface asks for a Runtime update or a key that allows downloads, check the companion artifact and Outbound HTTP grant. Use the lock file to verify the companion version and directory digest.
 
 The standard host uses the [Apache-2.0 license](LICENSE). See [NOTICE](NOTICE) and the archive's `third-party-licenses/index.json` for attribution. Report host issues on [GitHub](https://github.com/Qqv0V6ge/FolderSpanHeadless/issues).
+
+### Release versions / 正式版本
+
+受保护的 `vX.Y.Z` 标签与 `Cargo.toml` 版本一致。`release-inputs.json` 固定本版配套的客户端提交、Web 类型和已审核的文档提交。打包沿用公开客户端工作流，所有平台通过后生成草稿。便携包保留 `upstream.lock.json`，草稿的 `release-lock.json` 同时记录二进制包摘要。命令 `folderspan-headless --version` 显示应用版本。
+
+Protected `vX.Y.Z` tags must match `Cargo.toml`. Record the verified client commit, Web target, and documentation commit in `release-inputs.json`. A successful build generates a draft with portable packages and their release manifest. Run `folderspan-headless --version` to identify the installed host version.

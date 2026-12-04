@@ -1,4 +1,4 @@
-"""Build a portable preview with bundled standard Web or an external Web UI."""
+"""Build a portable package with bundled standard Web or an external Web UI."""
 import argparse
 import hashlib
 import json
@@ -48,7 +48,7 @@ def verify_licenses(directory, target, cargo_lock):
         if Path(relative).is_absolute() or ".." in Path(relative).parts or path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError("License bundle content mismatch")
 
-def package(target, binary, web, destination, *, lock_path=None, edition="standard"):
+def package(target, binary, web, destination, *, lock_path=None, edition="standard", release=False):
     validate_binary(binary, target)
     lock_path = lock_path or ROOT / "upstream.lock.json"
     web_kind = "none"
@@ -60,7 +60,8 @@ def package(target, binary, web, destination, *, lock_path=None, edition="standa
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
     web_suffix = "" if web_kind == "js" else f"-{web_kind}"
     edition_suffix = "-pro" if edition == "pro" else ""
-    name = f"FolderSpanHeadless-{version}-{TARGETS[target][0]}{edition_suffix}{web_suffix}-preview"
+    channel = "" if release else "-preview"
+    name = f"FolderSpanHeadless-{version}-{TARGETS[target][0]}{edition_suffix}{web_suffix}{channel}"
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp) / name
@@ -99,6 +100,7 @@ if __name__ == "__main__":
     p.add_argument("--binary", type=Path)
     p.add_argument("--edition", choices=["standard", "pro"], default="standard")
     p.add_argument("--lock", type=Path, help="the Web lock for this build")
+    p.add_argument("--release", action="store_true", help="omit the preview suffix after release validation")
     web_options = p.add_mutually_exclusive_group()
     web_options.add_argument("--web-root", type=Path, default=ROOT / "web-ui",
                              help="verified standard JS or Wasm Web artifact")
@@ -108,4 +110,4 @@ if __name__ == "__main__":
     suffix = ".exe" if "windows" in a.target else ""
     binary = a.binary or ROOT / "target" / a.target / "release" / ("folderspan-headless" + suffix)
     print(package(a.target, binary, None if a.no_web_ui else a.web_root, a.output,
-                  lock_path=a.lock, edition=a.edition))
+                  lock_path=a.lock, edition=a.edition, release=a.release))

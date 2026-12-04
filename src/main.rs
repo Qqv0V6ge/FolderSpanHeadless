@@ -29,7 +29,8 @@ fn main() -> Result<()> {
         host::run(launch, cancel, true, |address| {
             let endpoint = host::local_endpoint(address);
             println!(
-                "{DISPLAY_NAME} v{}: http://{endpoint} and https://{endpoint}",
+                "{DISPLAY_NAME} v{}: http://{endpoint} and https://{endpoint} (protocol v{})",
+                env!("CARGO_PKG_VERSION"),
                 folderspan_headless::wire::VERSION,
             );
         })

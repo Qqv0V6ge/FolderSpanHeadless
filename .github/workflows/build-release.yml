@@ -1,0 +1,66 @@
+name: Build native Headless release draft
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-headless-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      client: ${{ steps.pins.outputs.client }}
+      kind: ${{ steps.pins.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: pins
+        run: python3 tools/release.py prepare
+
+  packages:
+    needs: prepare
+    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@master
+    with:
+      client_ref: ${{ needs.prepare.outputs.client }}
+      headless_ref: ${{ github.sha }}
+      web_kind: ${{ needs.prepare.outputs.kind }}
+      release_package: true
+
+  draft:
+    needs: [prepare, packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: headless-*
+          path: staged/
+      - name: Prepare and upload the draft
+        env:
+          WEB_KIND: ${{ needs.prepare.outputs.kind }}
+        run: |
+          mkdir release-assets
+          cp "staged/headless-web-$WEB_KIND-standard/upstream.lock.json" release-assets/
+          find staged -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec cp -t release-assets -- {} +
+          python3 tools/release.py lock release-assets
+          (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            [[ "$draft" == true ]] || { echo "::error::Refusing to overwrite a published release."; exit 1; }
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft --generate-notes
+          fi
