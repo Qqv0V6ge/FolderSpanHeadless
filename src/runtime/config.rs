@@ -72,9 +72,13 @@ impl Launch {
                             .context("invalid port")?,
                     );
                 }
+                "--version" | "-V" => {
+                    println!("{DISPLAY_NAME} v{}", env!("CARGO_PKG_VERSION"));
+                    return Ok(None);
+                }
                 "--help" | "-h" => {
                     println!(
-                        "{DISPLAY_NAME}\nOpens the management terminal when launched interactively.\n  --data-dir PATH\n  --web-root PATH\n  --bind-address IP\n  --port PORT"
+                        "{DISPLAY_NAME}\nOpens the management terminal when launched interactively.\n  --data-dir PATH\n  --web-root PATH\n  --bind-address IP\n  --port PORT\n  --version"
                     );
                     return Ok(None);
                 }
