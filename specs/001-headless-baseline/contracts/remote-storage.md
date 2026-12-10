@@ -24,6 +24,10 @@
 - 普通上传可分块发送并提交结束。声明了长度时，发送过长、结束时写少了或供应方未消费完整数据都不能返回成功。下载分块返回数据、总大小信息和结束标记。[网络上传与下载](../../../src/storage/remote.rs)
 - Google Drive 和 Dropbox 的高级续传支持开始、按偏移上传、查询、结束及取消。使用已确认偏移继续，发送到错误偏移须失败。远端最终提交结果不确定时保留可查询状态，后续核对服务端进度而非立即重发提交。保存任务后可按原连接、任务和位置重新载入，载入时核对远端状态。其他适配器的普通流式上传独立于这套续传接口。[续传操作](../../../src/storage/remote/resumable.rs) [云上传](../../../src/storage/remote/cloud/upload.rs) [恢复记录](../../../src/storage/accounts/uploads.rs)
 
+## Pro URL 下载配对契约
+
+使用与私有 Pro 实现配对的公开宿主验证 `downloadManager.cloudDestinations`。授权的 Google Drive 和 Dropbox 目录复用管理协议 v1 的网络连接句柄，目录引用可携带 `directoryId`。恢复时核对原账号、根目录、目录身份和写权限。已校验的源文件由宿主保留，重复交付使用云端确认偏移。配对及验收见同级 `FolderSpanHeadlessPro/specs/archive/2026-12-10-001-pro-url-downloads/tasks.md`。
+
 ## 账号、历史版本与共享（FR-012、FR-013、FR-025）
 
 - Nextcloud 和官方云的授权可以发起、轮询和取消。在拒绝、失败、过期或取消后，原授权句柄终止。Seafile 提供直接授权和资料库查询。账号可列出和移除，失效凭据须重新授权。普通版没有官方云授权服务。[账号入口](../../../src/storage/accounts.rs) [官方授权](../../../src/storage/accounts/oauth.rs)
