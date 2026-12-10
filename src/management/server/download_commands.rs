@@ -69,10 +69,22 @@ impl DestinationAccess<'_> {
         require_protected(self.allows_credentials)?;
         target.validate()?;
         match (&target.endpoint, handle.as_deref(), content) {
-            (DownloadEndpoint::Network { .. }, Some(handle), None) => {
-                DownloadStore::check_network_binding(self.session, handle, &target.directory).await
+            (DownloadEndpoint::Network { directory_id, .. }, Some(handle), None) => {
+                DownloadStore::check_network_binding(
+                    self.session,
+                    handle,
+                    &target.directory,
+                    directory_id.as_deref(),
+                )
+                .await
             }
-            (DownloadEndpoint::Network { .. }, None, Some(content)) => {
+            (
+                DownloadEndpoint::Network {
+                    directory_id: None, ..
+                },
+                None,
+                Some(content),
+            ) => {
                 let storage = self.storage.ok_or(ResourceUnavailable(
                     "download password context is unavailable",
                 ))?;
@@ -765,6 +777,14 @@ mod tests {
         })
         .await?;
         Ok(())
+    }
+
+    #[cfg(feature = "pro")]
+    mod cloud_downloads {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/pro/src/storage/remote/cloud/download_tests.rs"
+        ));
     }
 
     #[tokio::test]

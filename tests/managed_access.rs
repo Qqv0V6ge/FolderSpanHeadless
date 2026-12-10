@@ -84,7 +84,7 @@ async fn issued_access_is_enforced_on_http_and_websocket() -> Result<()> {
     );
     assert_eq!(
         full_session["host"]["downloadManager"],
-        json!({"version":1,"destinations":["local","network","device"],"deviceRelay":true,"requestOptions":true,"conflictModes":true,"sourceProbe":true,"maxConnections":16})
+        json!({"version":1,"destinations":["local","network","device"],"deviceRelay":true,"requestOptions":true,"conflictModes":true,"sourceProbe":true,"maxConnections":16,"cloudDestinations":cfg!(feature = "pro")})
     );
     let session: Value = login(&scoped).await?.error_for_status()?.json().await?;
     assert!(session["host"]["downloadManager"].is_null());

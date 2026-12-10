@@ -23,6 +23,13 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "pro")]
+#[rustfmt::skip]
+#[path = "../../../pro/src/storage/remote/cloud/download_delivery.rs"]
+mod cloud_delivery;
+#[cfg(feature = "pro")]
+use crate::storage::remote::cloud::CloudDownloadTarget;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct RemotePublication {
     pub(super) id: String,
@@ -53,6 +60,8 @@ pub(super) struct Binding {
 
 pub(crate) enum RemoteDestination {
     WebDav(DownloadNetwork),
+    #[cfg(feature = "pro")]
+    Cloud(DownloadNetwork, CloudDownloadTarget),
     Device(DownloadDevice),
     Encrypted(DownloadContentBinding),
 }
@@ -61,11 +70,17 @@ impl RemoteDestination {
     fn feature(&self) -> Feature {
         match self {
             Self::WebDav(_) | Self::Encrypted(_) => Feature::Storage,
+            #[cfg(feature = "pro")]
+            Self::Cloud(_, _) => Feature::Storage,
             Self::Device(_) => Feature::Devices,
         }
     }
 
     fn endpoint_matches(&self, endpoint: &DownloadEndpoint) -> bool {
+        #[cfg(feature = "pro")]
+        if matches!(self, Self::Cloud(_, _)) {
+            return matches!(endpoint, DownloadEndpoint::Network { .. });
+        }
         matches!(
             (self, endpoint),
             (Self::Device(_), DownloadEndpoint::Device { .. })
@@ -79,6 +94,8 @@ impl RemoteDestination {
     fn closed(&self) -> &CancellationToken {
         match self {
             Self::WebDav(network) => network.closed(),
+            #[cfg(feature = "pro")]
+            Self::Cloud(network, _) => network.closed(),
             Self::Device(device) => device.closed(),
             Self::Encrypted(location) => location.closed(),
         }
@@ -89,6 +106,14 @@ impl RemoteDestination {
         directory: &str,
         names: impl Iterator<Item = String>,
     ) -> Result<String> {
+        #[cfg(feature = "pro")]
+        if let Self::Cloud(_, location) = self {
+            let existing = location.names().await?;
+            return names
+                .into_iter()
+                .find(|name| !location.name_taken(&existing, name))
+                .ok_or(ResourceUnavailable("no available download destination name").into());
+        }
         if let Self::Encrypted(location) = self {
             let existing = location.directory_names().await?;
             return names
@@ -105,6 +130,8 @@ impl RemoteDestination {
                     .is_some(),
                 Self::Device(device) => device.exists(&name).await?,
                 Self::Encrypted(_) => unreachable!(),
+                #[cfg(feature = "pro")]
+                Self::Cloud(_, _) => unreachable!(),
             };
             if !exists {
                 return Ok(name);
@@ -138,16 +165,27 @@ impl DownloadStore {
         session: &Session,
         handle: &str,
         directory: &str,
+        directory_id: Option<&str>,
     ) -> Result<(RemoteDestination, String)> {
         session.access.require(Feature::Storage)?;
         let network = DownloadNetwork::bind(session, handle)?;
-        let identity = tokio::select! {
+        let closed = network.closed().clone();
+        tokio::select! {
             biased;
-            _ = session.cancel.cancelled() => return Err(ResourceUnavailable("download destination session closed").into()),
-            _ = network.closed().cancelled() => return Err(ResourceUnavailable("download network connection closed").into()),
-            identity = network.target_identity(directory) => identity?,
-        };
-        Ok((RemoteDestination::WebDav(network), identity))
+            _ = session.cancel.cancelled() => Err(ResourceUnavailable("download destination session closed").into()),
+            _ = closed.cancelled() => Err(ResourceUnavailable("download network connection closed").into()),
+            target = async {
+                #[cfg(feature = "pro")]
+                if let Some(cloud) = network.cloud() {
+                    let target = CloudDownloadTarget::bind(cloud, directory, directory_id).await?;
+                    let identity = target.identity().to_owned();
+                    return Ok((RemoteDestination::Cloud(network, target), identity));
+                }
+                ensure!(directory_id.is_none(), "unexpected download directory identity");
+                let identity = network.target_identity(directory).await?;
+                Ok((RemoteDestination::WebDav(network), identity))
+            } => target,
+        }
     }
 
     pub(crate) fn bind_remote_destination(
@@ -354,6 +392,8 @@ impl DownloadStore {
         }
         match binding {
             RemoteDestination::WebDav(network) => self.deliver_network(&task, network).await,
+            #[cfg(feature = "pro")]
+            RemoteDestination::Cloud(_, target) => self.deliver_cloud(&task, target).await,
             RemoteDestination::Device(device) => self.deliver_device(&task, device).await,
             RemoteDestination::Encrypted(location) => self.deliver_encrypted(&task, location).await,
         }

@@ -32,4 +32,6 @@
 
 ## Dependencies & Execution Order
 
+公开宿主页通过协议 v1 的 `downloadManager.cloudDestinations` 能力字段协商 Pro 云盘下载目标，普通构建返回 `false`。`network` 目标可携带 Pro 目录 ID，云盘交付和凭据处理在 Pro 实现中验收。
+
 执行本规格的前置工程及验证后，向 FolderSpan 统筹清单回填结果。公开版及 Pro 使用已确认的开发宿主契约。

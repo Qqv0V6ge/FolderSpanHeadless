@@ -355,6 +355,7 @@ impl App {
                 destinations.push("device");
             }
             json!({"version":1, "destinations":destinations, "deviceRelay":device_relay, "requestOptions":true,
+                "cloudDestinations": cfg!(feature = "pro") && s.access.allows(Feature::Storage),
                 "conflictModes": true, "sourceProbe": true, "maxConnections": crate::downloads::MAX_DOWNLOAD_CONNECTIONS})
         });
         #[cfg(feature = "pro")]

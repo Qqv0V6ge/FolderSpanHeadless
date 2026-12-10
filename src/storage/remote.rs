@@ -550,7 +550,7 @@ struct Network {
 
 pub(crate) struct DownloadNetwork {
     resource: Arc<Network>,
-    webdav: WebDav,
+    webdav: Option<WebDav>,
 }
 
 impl DownloadNetwork {
@@ -562,17 +562,30 @@ impl DownloadNetwork {
             !resource.cancel.is_cancelled() && resource.download_namespace.is_some(),
             ResourceUnavailable("network location has no safe download publication")
         );
-        let Client::WebDav(client) = &resource.client else {
-            return Err(
-                ResourceUnavailable("network location has no safe download publication").into(),
-            );
+        let webdav = match &resource.client {
+            Client::WebDav(client) => Some(client.download_transfer()?),
+            #[cfg(feature = "pro")]
+            Client::OfficialCloud(_) => None,
+            _ => {
+                return Err(ResourceUnavailable(
+                    "network location has no safe download publication",
+                )
+                .into());
+            }
         };
-        let webdav = client.download_transfer()?;
         Ok(Self { resource, webdav })
     }
 
     pub(crate) fn client(&self) -> &WebDav {
-        &self.webdav
+        self.webdav.as_ref().expect("WebDAV download connection")
+    }
+
+    #[cfg(feature = "pro")]
+    pub(crate) fn cloud(&self) -> Option<&Cloud> {
+        match &self.resource.client {
+            Client::OfficialCloud(cloud) => Some(cloud),
+            _ => None,
+        }
     }
 
     pub(crate) fn closed(&self) -> &CancellationToken {
@@ -596,6 +609,21 @@ impl Network {
     async fn list(&self, path: &str, reference: Option<&Value>) -> Result<Vec<Entry>> {
         tokio::select! {_=self.cancel.cancelled()=>Err(ResourceUnavailable("network connection closed").into()),result=self.client.list(path,reference)=>result}
     }
+}
+
+#[cfg(all(test, feature = "pro"))]
+pub(crate) fn own_download_cloud_fixture(session: &Session, cloud: Cloud) -> Result<String> {
+    let cancel = CancellationToken::new();
+    let close = cancel.clone();
+    session.own_with_close(
+        Network {
+            identity: "fixture".into(),
+            download_namespace: Some("fixture".into()),
+            client: Client::OfficialCloud(cloud),
+            cancel,
+        },
+        move || close.cancel(),
+    )
 }
 struct Directory {
     entries: std::vec::IntoIter<Entry>,
@@ -673,6 +701,17 @@ pub async fn handle(
                 input.config.host.trim(),
                 input.config.username
             )
+        });
+        #[cfg(feature = "pro")]
+        let download_namespace = download_namespace.or_else(|| {
+            (matches!(&client, Client::OfficialCloud(_))
+                && input.config.separator == "/"
+                && input
+                    .config
+                    .extras
+                    .get("contentEncryption")
+                    .is_none_or(Value::is_null))
+            .then(|| input.config.protocol.clone())
         });
         let cancel = CancellationToken::new();
         let close = cancel.clone();

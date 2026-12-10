@@ -67,8 +67,18 @@ pub(crate) fn is_download_id(id: &str) -> bool {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DownloadEndpoint {
     Local,
-    Device { id: String },
-    Network { id: String },
+    Device {
+        id: String,
+    },
+    Network {
+        id: String,
+        #[serde(
+            default,
+            rename = "directoryId",
+            skip_serializing_if = "Option::is_none"
+        )]
+        directory_id: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -108,13 +118,25 @@ impl DownloadTarget {
                 Path::new(&self.directory).is_absolute(),
                 "absolute directory required"
             ),
-            DownloadEndpoint::Device { id } | DownloadEndpoint::Network { id } => {
+            DownloadEndpoint::Device { id } | DownloadEndpoint::Network { id, .. } => {
                 ensure!(
                     !id.is_empty() && !id.chars().any(char::is_control),
                     "invalid target identity"
                 );
                 crate::storage::remote::validate_write_path(&self.directory)?;
             }
+        }
+        if let DownloadEndpoint::Network {
+            directory_id: Some(id),
+            ..
+        } = &self.endpoint
+        {
+            ensure!(
+                !id.is_empty()
+                    && id.encode_utf16().count() <= 4096
+                    && !id.chars().any(char::is_control),
+                "invalid download directory identity"
+            );
         }
         if matches!(self.endpoint, DownloadEndpoint::Network { .. }) {
             ensure!(
