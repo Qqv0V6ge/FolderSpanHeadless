@@ -20,6 +20,7 @@ jobs:
     outputs:
       client: ${{ steps.pins.outputs.client }}
       kind: ${{ steps.pins.outputs.kind }}
+      docs: ${{ steps.pins.outputs.docs }}
     steps:
       - uses: actions/checkout@v6
       - id: pins
@@ -27,10 +28,11 @@ jobs:
 
   packages:
     needs: prepare
-    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@master
+    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@a3c077bf1b6eff4117a5029facad8dc82f9d4026
     with:
       client_ref: ${{ needs.prepare.outputs.client }}
       headless_ref: ${{ github.sha }}
+      docs_ref: ${{ needs.prepare.outputs.docs }}
       web_kind: ${{ needs.prepare.outputs.kind }}
       release_package: true
 

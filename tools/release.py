@@ -25,7 +25,7 @@ if sys.argv[1:] == ["prepare"]:
     if tag != f"v{version}":
         raise SystemExit("Headless tag must match Cargo.toml.")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        output.write(f"client={config['clientCommit']}\nkind={config['webKind']}\n")
+        output.write(f"client={config['clientCommit']}\ndocs={config['docsCommit']}\nkind={config['webKind']}\n")
 elif len(sys.argv) == 3 and sys.argv[1] == "lock":
     directory = Path(sys.argv[2])
     upstream = json.loads((directory / "upstream.lock.json").read_text(encoding="utf-8"))
