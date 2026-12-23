@@ -136,7 +136,9 @@ python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.
 | `src/storage/`、`src/peer/` | 主机文件、网络存储、设备连接与传输 |
 | `tools/`、`tests/` | Web 制品校验、第三方许可收集、打包与测试 |
 
-运行 `folderspan-headless --version` 查看版本。正式标签 `vX.Y.Z` 与 `Cargo.toml` 版本对应。`release-inputs.json` 固定配套的客户端提交、Web 类型和已审核的文档提交。受保护的正式标签触发构建，各平台通过后生成草稿，`release-lock.json` 记录便携包摘要。
+运行 `folderspan-headless --version` 查看版本。正式标签 `vX.Y.Z` 与 `Cargo.toml` 版本对应。`release-inputs.json` 固定配套的客户端提交、Web 类型和已审核的文档提交。
+
+受保护的标签触发普通版六平台构建。工作流将便携包和清单保存为 `headless-standard-vX.Y.Z`，在 Actions 中保留 14 天。配套 Pro 正式构建核对两个版本后，在本仓库生成一份含普通版和 Pro 下载表的 Release 草稿，由维护者审核后发布。普通版使用 `SHA256SUMS.txt`，Pro 版使用 `pro-SHA256SUMS.txt`。Pro 需要另下同一发布中的配套 Web 包。
 
 </details>
 

@@ -136,7 +136,9 @@ Developers with access to the private implementation can check it out under the 
 | `src/storage/`, `src/peer/` | Host files, network storage, device connections and transfers |
 | `tools/`, `tests/` | Web artifact checks, third-party licenses, packaging and tests |
 
-Run `folderspan-headless --version` to identify the installed host. Release tags follow `vX.Y.Z` and match `Cargo.toml`. The `release-inputs.json` file pins the client commit, web target and reviewed documentation commit. A protected release tag triggers the build. Once all platforms pass, the workflow creates a draft with package digests in `release-lock.json`.
+Run `folderspan-headless --version` to identify the installed host. Release tags follow `vX.Y.Z` and match `Cargo.toml`. The `release-inputs.json` file pins the client commit, web target and reviewed documentation commit.
+
+A protected tag starts the standard build for all six platforms. Actions keeps its packages and manifests in `headless-standard-vX.Y.Z` for 14 days. The matching Pro release workflow verifies both editions and creates one draft release in this repository for maintainer review. Use `SHA256SUMS.txt` for the standard edition or `pro-SHA256SUMS.txt` for Pro. Pro also requires the separate Web package from the same release.
 
 </details>
 
