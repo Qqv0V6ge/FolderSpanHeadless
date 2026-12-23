@@ -28,7 +28,7 @@ jobs:
 
   packages:
     needs: prepare
-    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@4a3ba50ef51ae0c85ede0c3ff47085e7088bb3f0
+    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@6117767f6eb0ebdda9e429e42ef831b69a7a28bc
     with:
       client_ref: ${{ needs.prepare.outputs.client }}
       headless_ref: ${{ github.sha }}
