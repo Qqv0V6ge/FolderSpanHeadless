@@ -1,4 +1,4 @@
-name: Build native Headless release draft
+name: Stage Headless standard release
 
 on:
   push:
@@ -20,6 +20,7 @@ jobs:
     outputs:
       client: ${{ steps.pins.outputs.client }}
       kind: ${{ steps.pins.outputs.kind }}
+      docs: ${{ steps.pins.outputs.docs }}
     steps:
       - uses: actions/checkout@v6
       - id: pins
@@ -27,40 +28,40 @@ jobs:
 
   packages:
     needs: prepare
-    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@master
+    uses: Qqv0V6ge/FolderSpan/.github/workflows/package-native-headless.yml@b4aef9757ace3a90024c83dc85c44679f073d956
     with:
       client_ref: ${{ needs.prepare.outputs.client }}
       headless_ref: ${{ github.sha }}
+      docs_ref: ${{ needs.prepare.outputs.docs }}
       web_kind: ${{ needs.prepare.outputs.kind }}
       release_package: true
 
-  draft:
+  stage:
     needs: [prepare, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: headless-*
+          pattern: headless-*-standard
           path: staged/
-      - name: Prepare and upload the draft
+      - name: Stage all six standard packages
         env:
           WEB_KIND: ${{ needs.prepare.outputs.kind }}
         run: |
           mkdir release-assets
           cp "staged/headless-web-$WEB_KIND-standard/upstream.lock.json" release-assets/
-          find staged -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec cp -t release-assets -- {} +
+          find staged -mindepth 2 -maxdepth 2 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec cp -t release-assets -- {} +
+          test "$(find release-assets -name 'FolderSpanHeadless-*' -type f | wc -l)" = 6
           python3 tools/release.py lock release-assets
           (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
-          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
-            [[ "$draft" == true ]] || { echo "::error::Refusing to overwrite a published release."; exit 1; }
-            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft --generate-notes
-          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: headless-standard-${{ github.ref_name }}
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

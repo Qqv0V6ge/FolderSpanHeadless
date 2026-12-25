@@ -17,6 +17,16 @@ portable = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(portable)
 
 class ArtifactTests(unittest.TestCase):
+    def test_tag_build_stages_standard_packages_for_the_combined_draft(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/build-release.yml"
+        text = workflow.read_text(encoding="utf-8")
+        self.assertIn("if: github.ref_protected", text)
+        self.assertIn("pattern: headless-*-standard", text)
+        self.assertIn("name: headless-standard-${{ github.ref_name }}", text)
+        self.assertIn("path: release-assets/", text)
+        self.assertNotIn("contents: write", text)
+        self.assertNotIn("gh release", text)
+
     def test_ci_lock_records_the_client_build_without_a_source_lock(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

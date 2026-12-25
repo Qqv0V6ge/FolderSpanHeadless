@@ -1,0 +1,77 @@
+name: Rebuild Headless macOS ARM64 from a tagged run
+on:
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: "Original tag-triggered build-release run ID"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  macos-arm64:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - name: Validate the original release run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || exit 1
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          jq -e '.event == "push" and .path == ".github/workflows/build-release.yml"' <<< "$run" >/dev/null
+          tag=$(jq -r .head_branch <<< "$run")
+          sha=$(jq -r .head_sha <<< "$run")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.source.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify tag and read companion pins
+        id: pins
+        env:
+          TAG: ${{ steps.source.outputs.tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          GITHUB_REF_NAME="$TAG" GITHUB_SHA="$SOURCE_SHA" python3 tools/release.py prepare
+      - name: Download the original sealed Web
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.release_run }}
+          name: headless-web-${{ steps.pins.outputs.kind }}-standard
+          path: ${{ runner.temp }}/headless-web
+      - name: Verify sources and cross-compile for Apple Silicon
+        env:
+          CLIENT_SHA: ${{ steps.pins.outputs.client }}
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          stage="$RUNNER_TEMP/headless-web"
+          test "$(jq -r .upstreamCommit "$stage/upstream.lock.json")" = "$CLIENT_SHA"
+          python3 tools/web_artifact.py --verify "$stage/web-ui" --lock "$stage/upstream.lock.json" --host-commit "$(git rev-parse HEAD)"
+          rustup toolchain install 1.89.0 --profile minimal --target "$TARGET"
+          export RUSTUP_TOOLCHAIN=1.89.0
+          cargo build --release --locked --target "$TARGET"
+          lipo "target/$TARGET/release/folderspan-headless" -verify_arch arm64
+          python3 tools/collect_licenses.py --target "$TARGET"
+          python3 tools/package.py --release --target "$TARGET" --edition standard --lock "$stage/upstream.lock.json" --web-root "$stage/web-ui"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: headless-macos-arm64-${{ steps.pins.outputs.kind }}-standard
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
