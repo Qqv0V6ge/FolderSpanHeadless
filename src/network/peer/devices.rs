@@ -1,5 +1,3 @@
-pub(crate) mod download_relay;
-
 use crate::{
     management::{
         reply::{PlatformFailure, Reply, ResourceUnavailable},
@@ -41,6 +39,32 @@ pub struct Channel {
     pub(crate) transport: std::sync::Mutex<Option<Arc<crate::network::peer::transport::Transport>>>,
     pub(crate) download_peer: Option<String>,
 }
+impl Channel {
+    pub(crate) fn new(
+        stream: impl ChannelIo + 'static,
+        cancel: CancellationToken,
+        download_peer: Option<String>,
+    ) -> Self {
+        let stream: ChannelStream = Box::new(stream);
+        let (read, write) = tokio::io::split(stream);
+        Self {
+            read: Arc::new(Mutex::new(read)),
+            write: Arc::new(Mutex::new(write)),
+            transport: std::sync::Mutex::new(None),
+            download_peer,
+            cancel,
+        }
+    }
+}
+pub(crate) fn session_channel(session: &Session, handle: &str) -> Result<Arc<Channel>> {
+    match session.resource_value(handle)?.downcast::<Channel>() {
+        Ok(channel) => Ok(channel),
+        #[cfg(feature = "pro")]
+        Err(resource) => super::pro_devices::channel(resource),
+        #[cfg(not(feature = "pro"))]
+        Err(_) => anyhow::bail!("unknown session resource"),
+    }
+}
 impl Drop for Channel {
     fn drop(&mut self) {
         self.cancel.cancel();
@@ -77,22 +101,11 @@ fn own_tls_channel(
     cancel: CancellationToken,
     close_stream: impl FnOnce() + Send + Sync + 'static,
 ) -> Result<(String, Arc<Channel>)> {
-    let stream: ChannelStream = Box::new(stream);
-    let (read, write) = tokio::io::split(stream);
     let close = cancel.clone();
-    let id = session.own_with_close(
-        Channel {
-            read: Arc::new(Mutex::new(read)),
-            write: Arc::new(Mutex::new(write)),
-            transport: std::sync::Mutex::new(None),
-            download_peer,
-            cancel,
-        },
-        move || {
-            close.cancel();
-            close_stream();
-        },
-    )?;
+    let id = session.own_with_close(Channel::new(stream, cancel, download_peer), move || {
+        close.cancel();
+        close_stream();
+    })?;
     let channel = session.resource::<Channel>(&id)?;
     Ok((id, channel))
 }
@@ -203,8 +216,10 @@ pub async fn handle(
     }
     if operation == "transport" {
         if method == "POST" && query.get("operation").is_some_and(|v| v == "transfer") {
-            let channel = session
-                .resource::<Channel>(query.get("handle").context("device handle required")?)?;
+            let channel = session_channel(
+                session,
+                query.get("handle").context("device handle required")?,
+            )?;
             return crate::network::peer::transfer::open(body, session, &channel, files).await;
         }
         return crate::network::peer::transport::handle(method, raw, body, session).await;
@@ -244,7 +259,7 @@ pub async fn handle(
         }
         ("GET", "channel") => {
             let channel =
-                session.resource::<Channel>(query.get("handle").context("handle required")?)?;
+                session_channel(session, query.get("handle").context("handle required")?)?;
             let length = query
                 .get("length")
                 .context("length required")?
@@ -277,7 +292,7 @@ pub async fn handle(
         }
         ("PUT", "channel") => {
             let channel =
-                session.resource::<Channel>(query.get("handle").context("handle required")?)?;
+                session_channel(session, query.get("handle").context("handle required")?)?;
             ensure!(
                 channel.transport.lock().unwrap().is_none(),
                 "device channel uses framed transport"

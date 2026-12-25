@@ -12,6 +12,11 @@ use tokio::{net::TcpListener, time::timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "pro")]
+#[rustfmt::skip]
+#[path = "../pro/tests/managed_devices.rs"]
+mod managed_devices;
+
 #[tokio::test]
 async fn issued_access_is_enforced_on_http_and_websocket() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -77,6 +82,12 @@ async fn issued_access_is_enforced_on_http_and_websocket() -> Result<()> {
         "<main>Ready</main>"
     );
     let full_session: Value = login(&full).await?.error_for_status()?.json().await?;
+    let host = &full_session["host"];
+    assert_eq!(host["os"], std::env::consts::OS);
+    assert_eq!(host["arch"], std::env::consts::ARCH);
+    assert_eq!(host["deviceType"], "headless");
+    assert!(host["osVersion"].is_string());
+    assert!(host["directories"].is_object());
     assert!(
         full_session["host"]["roots"]
             .as_array()
@@ -84,48 +95,21 @@ async fn issued_access_is_enforced_on_http_and_websocket() -> Result<()> {
     );
     assert_eq!(
         full_session["host"]["downloadManager"],
-        json!({"version":1,"destinations":["local","network","device"],"deviceRelay":true,"requestOptions":true,"conflictModes":true,"sourceProbe":true,"maxConnections":16,"cloudDestinations":cfg!(feature = "pro")})
+        json!({"version":1,"destinations":["local","network","device"],"requestOptions":true,"conflictModes":true,"sourceProbe":true,"maxConnections":16,"cloudDestinations":cfg!(feature = "pro")})
     );
     let session: Value = login(&scoped).await?.error_for_status()?.json().await?;
+    assert_eq!(session["host"]["directories"], json!({}));
+    assert_eq!(session["host"]["os"], host["os"]);
     assert!(session["host"]["downloadManager"].is_null());
     let token = session["sessionToken"].as_str().unwrap();
-    let relay = "/api/web-ui/platform/devices/download-relay";
-    let full_token = full_session["sessionToken"].as_str().unwrap();
-    let relay_open = json!({"fingerprint":"0".repeat(64)});
-    assert_eq!(
-        client
-            .post(format!("{base}{relay}"))
-            .header("X-FolderSpan-WebUi-Session", full_token)
-            .header("X-FolderSpan-WebUi-Version", "1")
-            .json(&relay_open)
-            .send()
-            .await?
-            .status(),
-        426
-    );
-    let mut relay_socket = authenticated_socket(address, full_token).await?;
-    let reply = platform_command(
-        &mut relay_socket,
-        1,
-        "POST",
-        relay,
-        serde_json::to_vec(&relay_open)?,
+    #[cfg(feature = "pro")]
+    managed_devices::check(
+        address,
+        &full_session,
+        login(&full).await?.error_for_status()?.json().await?,
+        login(&scoped).await?.error_for_status()?.json().await?,
     )
     .await?;
-    assert_eq!(reply.header.status, 200);
-    let relay_handle: Value = serde_json::from_slice(&reply.body)?;
-    let relay_handle = relay_handle["relayHandle"].as_str().unwrap();
-    let read_path = format!("{relay}?handle={relay_handle}&operation=read");
-    let reply = platform_command(&mut relay_socket, 2, "GET", &read_path, vec![]).await?;
-    assert_eq!(reply.header.status, 200);
-    assert_eq!(reply.body.first(), Some(&22)); // TLS handshake record
-    assert!(reply.body.len() <= 16 * 1024);
-    let close_path = format!("{relay}?handle={relay_handle}");
-    let reply = platform_command(&mut relay_socket, 3, "DELETE", &close_path, vec![]).await?;
-    assert_eq!(reply.header.status, 204);
-    let reply = platform_command(&mut relay_socket, 4, "GET", &read_path, vec![]).await?;
-    assert_eq!(reply.header.status, 409);
-    relay_socket.close(None).await?;
     assert_eq!(session["host"]["roots"][0]["path"], json!(share));
     assert_eq!(session["host"]["roots"][1]["path"], json!(readonly));
     assert_eq!(session["host"]["roots"].as_array().unwrap().len(), 2);

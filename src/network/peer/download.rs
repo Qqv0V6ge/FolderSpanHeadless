@@ -1,4 +1,4 @@
-use super::{devices::Channel, transport::Transport};
+use super::{devices::session_channel, transport::Transport};
 use crate::{
     management::{reply::ResourceUnavailable, session::Session},
     runtime::{access::Feature, downloads::validate_download_filename},
@@ -107,8 +107,7 @@ impl DownloadDevice {
         directory: &str,
     ) -> Result<(Self, String)> {
         session.access.require(Feature::Devices)?;
-        let channel = session
-            .resource::<Channel>(handle)
+        let channel = session_channel(session, handle)
             .map_err(|_| ResourceUnavailable("download device connection is unavailable"))?;
         let peer = channel.download_peer.as_ref().context(ResourceUnavailable(
             "download needs an authenticated device connection",

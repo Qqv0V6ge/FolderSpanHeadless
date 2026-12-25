@@ -9,7 +9,7 @@ description = "Independent native host for the FolderSpan Web UI v1 protocol"
 
 [features]
 default = []
-pro = []
+pro = ["dep:quinn", "dep:rice-proto", "dep:stun-proto", "dep:webpki-roots"]
 
 [dependencies]
 ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
@@ -64,6 +64,11 @@ ring = "=0.17.14"
 tempfile = "3"
 sha1 = "0.10"
 terminal-colorsaurus = "=1.0.3"
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"], optional = true }
+# Preserve ICE nomination when a delayed check resolves to an existing NAT mapping (librice#168).
+rice-proto = { git = "https://github.com/ystreet/librice", rev = "66e75530ea4fc11fba2301c3f2e67d7db3aa17a2", default-features = false, features = ["std"], optional = true }
+stun-proto = { version = "=2.0.5", optional = true }
+webpki-roots = { version = "1", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", default-features = false, features = ["user"] }

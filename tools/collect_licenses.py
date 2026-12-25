@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tomllib
@@ -12,6 +13,10 @@ def main(target, features=None):
     command = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]
     if features:
         command.extend(["--features", features])
+    pro_licenses = None
+    if features and "pro" in features.replace(",", " ").split():
+        script = Path(__file__).resolve().parents[1] / "pro/tools/collect_licenses.py"
+        pro_licenses = runpy.run_path(str(script))["collect"]
     metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     selected = set()
@@ -36,7 +41,10 @@ def main(target, features=None):
         dest.mkdir(exist_ok=True)
         texts = []
         for path in sorted(source.rglob("*")):
-            if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")):
+            if path.is_file() and (
+                path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))
+                or (path.parent.name == "LICENSES" and path.suffix == ".txt")
+            ):
                 relative = path.relative_to(source)
                 license_target = dest / relative
                 license_target.parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +65,8 @@ def main(target, features=None):
             notice += "Upstream revision: https://github.com/servo/stylo/tree/" + revision + "/selectors\n"
             (dest / "NOTICE").write_text(notice)
             texts = ["LICENSE-MPL-2.0", "NOTICE"]
+        if not texts and pro_licenses:
+            texts = pro_licenses(ROOT, package, source, dest)
         override = ROOT / "licenses" / (package["name"] + "-" + package["version"])
         if not texts and (override / "override.json").is_file():
             info = json.loads((override / "override.json").read_text())

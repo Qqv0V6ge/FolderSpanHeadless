@@ -4,7 +4,7 @@ use crate::{
         session::Session,
     },
     network::peer::{
-        devices::Channel,
+        devices::{Channel, session_channel},
         transport::{PAYLOAD_LIMIT, Transport},
     },
     storage::files::FilePolicy,
@@ -177,7 +177,7 @@ impl Transfer {
         mut input: mpsc::Receiver<Result<Vec<u8>>>,
     ) -> Result<TransferResult> {
         let r = &self.request;
-        let target = session.resource::<Channel>(&r.target_handle)?;
+        let target = session_channel(session, &r.target_handle)?;
         let target = target
             .transport
             .lock()
@@ -302,7 +302,7 @@ pub async fn open(
         )?;
     } else {
         ensure!(r.target_stream_id > 0, "invalid relay target");
-        let target = session.resource::<Channel>(&r.target_handle)?;
+        let target = session_channel(session, &r.target_handle)?;
         ensure!(
             target.transport.lock().unwrap().is_some(),
             "relay target transport not started"

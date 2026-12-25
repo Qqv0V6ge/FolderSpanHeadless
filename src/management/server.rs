@@ -41,6 +41,7 @@ pub struct App {
     socket_slots: Arc<tokio::sync::Semaphore>,
     credentials: Credentials,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    device_listeners: Arc<crate::network::listeners::DeviceListeners>,
 }
 impl App {
     pub fn new(mut config: Config, credentials: Credentials) -> Result<Arc<Self>> {
@@ -67,6 +68,7 @@ impl App {
             policy,
             credentials,
             sessions: Mutex::new(HashMap::new()),
+            device_listeners: Arc::default(),
         }))
     }
     fn create_session(&self, key: &Key) -> Result<Arc<Session>> {
@@ -243,38 +245,34 @@ impl App {
                 result=crate::storage::accounts::handle(method,path,body,&session,&self.storage)=>result.unwrap_or_else(Reply::from_error),
             };
         }
-        #[cfg(not(feature = "pro"))]
-        if path.starts_with("/api/web-ui/platform/devices/official-signaling/") {
-            return Reply::error(404, "not_found", "official signaling is unavailable");
-        }
-        #[cfg(feature = "pro")]
-        if let Some(path) = path.strip_prefix("/api/web-ui/platform/devices/official-signaling/") {
-            if !allows_credentials {
-                return Reply::error(
-                    403,
-                    "forbidden",
-                    "official signaling requires HTTPS or loopback",
-                );
-            }
-            let (operation, query) = path.split_once('?').unwrap_or((path, ""));
+        if let Some(_operation) = path.strip_prefix("/api/web-ui/platform/devices/") {
             let _permit = permit;
+            let request = async {
+                #[cfg(feature = "pro")]
+                if let Some(result) = crate::network::peer::pro_devices::handle(
+                    method,
+                    _operation,
+                    &body,
+                    &session,
+                    allows_credentials,
+                )
+                .await
+                {
+                    return result;
+                }
+                crate::network::peer::devices::handle(
+                    method,
+                    path,
+                    body,
+                    &session,
+                    &self.identity,
+                    self.files.clone(),
+                )
+                .await
+            };
             return tokio::select! {
                 _ = session.cancel.cancelled() => Reply::error(401, "unauthorized", "session expired"),
-                result = crate::network::peer::official_signaling::handle(method, operation, query, &body, &session) => result.unwrap_or_else(Reply::from_error),
-            };
-        }
-        if path.split('?').next() == Some(crate::network::peer::devices::download_relay::PATH) {
-            let _permit = permit;
-            return tokio::select! {
-                _ = session.cancel.cancelled() => Reply::error(401, "unauthorized", "session expired"),
-                result = crate::network::peer::devices::download_relay::handle(method, path, body, &session, allows_credentials) => result.unwrap_or_else(Reply::from_error),
-            };
-        }
-        if path.starts_with("/api/web-ui/platform/devices/") {
-            let _permit = permit;
-            return tokio::select! {
-                _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
-                result=crate::network::peer::devices::handle(method,path,body,&session,&self.identity,self.files.clone())=>result.unwrap_or_else(Reply::from_error),
+                result = request => result.unwrap_or_else(Reply::from_error),
             };
         }
         if method == "DELETE" && path.split('?').next() == Some("/api/web-ui/platform/resources") {
@@ -299,7 +297,7 @@ impl App {
             let _permit = permit;
             return tokio::select! {
                 _=session.cancel.cancelled()=>Reply::error(401,"unauthorized","session expired"),
-                result=crate::network::listeners::handle(method,path,body,&session,&self.identity,self.files.clone())=>result.unwrap_or_else(Reply::from_error),
+                result=crate::network::listeners::handle_with_devices(method,path,body,&session,&self.identity,self.files.clone(),&self.device_listeners)=>result.unwrap_or_else(Reply::from_error),
             };
         }
         let files = self.files.clone();
@@ -350,26 +348,27 @@ impl App {
             if s.access.allows(Feature::Storage) {
                 destinations.push("network");
             }
-            let device_relay = s.access.allows(Feature::Devices);
-            if device_relay {
+            if s.access.allows(Feature::Devices) {
                 destinations.push("device");
             }
-            json!({"version":1, "destinations":destinations, "deviceRelay":device_relay, "requestOptions":true,
+            json!({"version":1, "destinations":destinations, "requestOptions":true,
                 "cloudDestinations": cfg!(feature = "pro") && s.access.allows(Feature::Storage),
                 "conflictModes": true, "sourceProbe": true, "maxConnections": crate::downloads::MAX_DOWNLOAD_CONNECTIONS})
         });
-        #[cfg(feature = "pro")]
-        let signaling_gateway = crate::network::peer::official_signaling::GATEWAY;
-        #[cfg(not(feature = "pro"))]
-        let signaling_gateway = "";
-        json!({"separator":std::path::MAIN_SEPARATOR_STR,"home":home,
+        let host = json!({"separator":std::path::MAIN_SEPARATOR_STR,"home":home,
             "cache":s.cache,"app":app,"roots":roots,
             "interfaces":interfaces(),"fingerprint":self.identity.fingerprint,"publicKey":self.identity.public_key,"compressionCodecs":[0,1],
             "deviceCertificatePem":self.identity.certificate_pem,
-            "officialSignalingGateway":signaling_gateway,"downloadManager":download_manager,
+            "downloadManager":download_manager,
             "caseInsensitive":cfg!(any(windows,target_os="macos")),
             "sensitivePaths":sensitive_paths,
-            "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|crate::runtime::config::DISPLAY_NAME.to_owned())})
+            "os":std::env::consts::OS,"osVersion":crate::storage::files::rules::os_version(),
+            "arch":std::env::consts::ARCH,"deviceType":"headless",
+            "directories":self.files.rule_directories(s),
+            "deviceId":self.identity.device_id,"deviceName":std::env::var("HOSTNAME").unwrap_or_else(|_|crate::runtime::config::DISPLAY_NAME.to_owned())});
+        #[cfg(feature = "pro")]
+        let host = crate::network::peer::pro_devices::host_info(host);
+        host
     }
 }
 

@@ -6,7 +6,7 @@ use crate::{
         session::Session,
         wire::BODY_LIMIT,
     },
-    network::peer::devices::Channel,
+    network::peer::devices::{Channel, session_channel},
 };
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -712,7 +712,7 @@ pub async fn handle(
     let (_, query) = raw.split_once('?').unwrap_or((raw, ""));
     let query = crate::management::wire::query(query);
     let handle = query.get("handle").context("device handle required")?;
-    let channel = session.resource::<Channel>(handle)?;
+    let channel = session_channel(session, handle)?;
     let operation = query.get("operation").map(String::as_str);
     if method == "POST" && operation.is_none() {
         let options: Open = serde_json::from_slice(&body)?;

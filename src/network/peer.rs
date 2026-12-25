@@ -4,7 +4,7 @@ pub mod devices;
 pub(crate) mod download;
 #[cfg(feature = "pro")]
 #[rustfmt::skip]
-#[path = "../../pro/src/network/official_signaling.rs"]
-pub(crate) mod official_signaling;
+#[path = "../../pro/src/network/pro_devices.rs"]
+pub(crate) mod pro_devices;
 pub mod transfer;
 pub mod transport;

@@ -25,6 +25,8 @@ FolderSpanHeadless 是 FolderSpan 的原生 Rust 无界面宿主。本仓库提�
 | 访问密钥 | 为不同使用者创建密钥，按目录授予只读或读写权限，并分别配置网络存储、设备和分享等功能的访问权限。 |
 | 终端管理 | 启停服务、编辑部署配置、管理访问密钥、检查诊断信息。 |
 
+普通版支持局域网设备连接。跨网房间需要 Pro 宿主。宿主和设备间的文件内容不经过浏览器。导入或导出浏览器所在电脑的文件时，文件会分块经过宿主，宿主可读取内容。请只登录可信宿主。
+
 运行传输、同步或分享任务时，请保持宿主、浏览器页面和会话连接运行。
 
 ## 下载与平台支持
@@ -116,6 +118,8 @@ Download a standard JS or Wasm portable archive from a successful run of [Packag
 Extract the archive and run `./folderspan-headless` (`.\folderspan-headless.exe` on Windows) in an interactive terminal. On first setup, open menu `6` to create and save a Web access key, then open menu `1` to start the service. Open the displayed address and sign in with the saved key. Set up the key under the same system user and data directory before running unattended.
 
 Build the standard host with Rust 1.89.0 and `cargo build --release --locked`. Use `--web-root` to select the companion `web-ui/` directory and set `FOLDERSPAN_WEB_UI_ALLOWED_ORIGINS` for a separately hosted frontend. Verify companion files against the lock generated during packaging with `python3 tools/web_artifact.py --verify /path/to/web-ui --lock /path/to/upstream.lock.json`. Developers with access to the private Rust implementation can check it out under `pro/` and build with `--features pro`.
+
+Standard supports LAN peers. Cross-network rooms require a Pro host. Files copied between the host and a peer bypass the browser. Imports from and exports to your browser’s computer pass through the host in chunks. The host can read their contents, so sign in only to a host you trust.
 
 ### Download manager
 

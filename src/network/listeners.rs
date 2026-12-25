@@ -1,3 +1,6 @@
+mod device;
+pub(crate) use device::DeviceListeners;
+
 use crate::{
     management::{
         reply::{Reply, ResourceUnavailable},
@@ -119,6 +122,8 @@ impl Drop for Release {
 struct Relay {
     session: Weak<Session>,
     callback: String,
+    stop: CancellationToken,
+    device_requests: Option<Arc<device::Requests>>,
     files: Arc<FilePolicy>,
     port: u16,
     limit: u64,
@@ -308,6 +313,10 @@ async fn relay_inner(
         _permit: permit,
         pending: None,
     };
+    ensure!(
+        !state.stop.is_cancelled() && (state.device_requests.is_none() || !session.expired()),
+        ResourceUnavailable("listener closed")
+    );
     let reply = session
         .callback(&state.callback, "http-request", id.as_bytes().to_vec())
         .await?;
@@ -361,6 +370,11 @@ async fn relay_inner(
         return Ok(builder.body(Body::from_stream(source))?);
     }
     let pending = session.resource::<Incoming>(&id)?;
+    if expected.is_some()
+        && let Some(requests) = &state.device_requests
+    {
+        requests.track(&id, &pending.cancel);
+    }
     pending.output.lock().await.expected = expected;
     pending
         .all_queued
@@ -418,6 +432,18 @@ pub async fn handle(
     identity: &Identity,
     files: Arc<FilePolicy>,
 ) -> Result<Reply> {
+    handle_with_devices(method, raw, body, session, identity, files, &Arc::default()).await
+}
+
+pub(crate) async fn handle_with_devices(
+    method: &str,
+    raw: &str,
+    body: Vec<u8>,
+    session: &Arc<Session>,
+    identity: &Identity,
+    files: Arc<FilePolicy>,
+    devices: &Arc<DeviceListeners>,
+) -> Result<Reply> {
     ensure!(body.len() <= BODY_LIMIT, "listener message too large");
     let (path, query) = raw.split_once('?').unwrap_or((raw, ""));
     let operation = path
@@ -438,30 +464,12 @@ pub async fn handle(
             "mcp" => Feature::Mcp,
             _ => Feature::Shares,
         })?;
-        let mut listeners = if input.kind != "mcp" || input.lan_access {
-            vec![bind_public(input.port)?]
-        } else {
-            let v4 = TcpListener::bind(("127.0.0.1", input.port)).await?;
-            let mut listeners = vec![v4];
-            if let Ok(v6) = TcpListener::bind(("::1", input.port)).await {
-                listeners.push(v6);
-            }
-            listeners
-        };
-        let approval = if input.kind == "device" {
-            Some(bind_public(approval_port(input.port))?)
-        } else {
-            None
-        };
-        let mut tls = (*identity.server).clone();
-        if input.kind == "device" {
-            tls.alpn_protocols = vec![ALPN.to_vec()];
-        }
-        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
-        let approval_acceptor = tokio_rustls::TlsAcceptor::from(identity.server.clone());
+        let stop = session.cancel.child_token();
         let state = Relay {
             session: Arc::downgrade(session),
-            callback: input.callback_id.clone(),
+            callback: input.callback_id,
+            stop: stop.clone(),
+            device_requests: (input.kind == "device").then(Arc::default),
             files,
             port: input.port,
             limit: if input.kind == "mcp" {
@@ -473,44 +481,37 @@ pub async fn handle(
             control: Arc::new(Semaphore::new(32)),
             data: Arc::new(Semaphore::new(64)),
         };
-        let stop = CancellationToken::new();
+        let opened = |id: String| {
+            Reply::json(
+                json!({"handle":id,"httpsPort":input.port,"fingerprint":identity.fingerprint}),
+            )
+        };
+        if input.kind == "device" {
+            return devices
+                .open(session, state, input.lan_access, identity)
+                .map(opened);
+        }
+        let mut listeners = if input.kind != "mcp" || input.lan_access {
+            vec![bind_public(input.port)?]
+        } else {
+            let v4 = TcpListener::bind(("127.0.0.1", input.port)).await?;
+            let mut listeners = vec![v4];
+            if let Ok(v6) = TcpListener::bind(("::1", input.port)).await {
+                listeners.push(v6);
+            }
+            listeners
+        };
+        let acceptor = tokio_rustls::TlsAcceptor::from(identity.server.clone());
         let close = stop.clone();
-        let session_stop = session.cancel.clone();
-        let owner = Arc::downgrade(session);
         let (start, started) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             if started.await.is_err() {
                 return;
             }
-            let connections = Arc::new(Semaphore::new(if input.kind == "device" {
-                96
-            } else {
-                128
-            }));
+            let connections = Arc::new(Semaphore::new(128));
             let http_slots = Arc::new(Semaphore::new(64));
             let tls_slots = Arc::new(Semaphore::new(64));
             let mut jobs = JoinSet::new();
-            if let Some(listener) = approval {
-                let acceptor = approval_acceptor;
-                let mut state = state.clone();
-                state.limit = 64 * 1024;
-                state.kind = "approval".into();
-                state.port = approval_port(input.port);
-                let stop = stop.clone();
-                let slots = Arc::new(Semaphore::new(64));
-                jobs.spawn(async move {
-                    let mut clients=JoinSet::new();
-                    loop{tokio::select!{
-                        _=stop.cancelled()=>break,
-                        _=clients.join_next(),if !clients.is_empty()=>{},
-                        accepted=listener.accept()=>{
-                            let Ok((stream,peer))=accepted else{break};let Ok(permit)=slots.clone().try_acquire_owned()else{continue};
-                            let acceptor=acceptor.clone();let state=state.clone();
-                            clients.spawn(async move{let _permit=permit;if let Ok(Ok(stream))=timeout(Duration::from_secs(30),acceptor.accept(stream)).await{http_connection(stream,state,"https",peer).await;}});
-                        }
-                    }}
-                });
-            }
             for listener in listeners.drain(..) {
                 let http_slots = http_slots.clone();
                 let tls_slots = tls_slots.clone();
@@ -519,7 +520,6 @@ pub async fn handle(
                 let slots = connections.clone();
                 let kind = input.kind.clone();
                 let stop = stop.clone();
-                let owner = owner.clone();
                 jobs.spawn(async move {
                     let mut clients=JoinSet::new();
                     loop{tokio::select!{
@@ -527,24 +527,16 @@ pub async fn handle(
                         _=clients.join_next(),if !clients.is_empty()=>{},
                         accepted=listener.accept()=>{
                             let Ok((stream,peer))=accepted else{break};let Ok(permit)=slots.clone().try_acquire_owned()else{continue};
-                            let acceptor=acceptor.clone();let state=state.clone();let kind=kind.clone();let owner=owner.clone();let http_slots=http_slots.clone();let tls_slots=tls_slots.clone();
+                            let acceptor=acceptor.clone();let state=state.clone();let kind=kind.clone();let http_slots=http_slots.clone();let tls_slots=tls_slots.clone();
                             clients.spawn(async move{
                                 let _permit=permit;let mut first=[0u8;1];
                                 if !matches!(timeout(Duration::from_secs(3),stream.peek(&mut first)).await,Ok(Ok(1))){return;}
                                 if first[0]==22 {
-                                    let _scheme_permit=if kind=="device"{None}else{match tls_slots.try_acquire_owned(){Ok(permit)=>Some(permit),Err(_)=>return}};
+                                    let Ok(_scheme_permit)=tls_slots.try_acquire_owned()else{return};
                                     let Ok(Ok(stream))=timeout(Duration::from_secs(30),acceptor.accept(stream)).await else{return};
-                                    if kind=="device" {
-                                        if stream.get_ref().1.alpn_protocol()!=Some(ALPN){return;}
-                                        let Some(session)=owner.upgrade()else{return};
-                                        if let Ok((id,channel))=own_channel(&session,stream.into()){
-                                            let _release=Release{session:Arc::downgrade(&session),id:id.clone(),_permit:None,pending:None};
-                                            let event=serde_json::to_vec(&json!({"handle":id,"remoteHost":peer.ip().to_string()})).unwrap();
-                                            if session.emit(&state.callback,"device-accepted",event,false).is_ok(){channel.cancel.cancelled().await;}
-                                        }
-                                    }else{http_connection(stream,state,"https",peer).await;}
+                                    http_connection(stream,state,"https",peer).await;
                                 }else if kind=="link-share"||loopback(peer.ip()){
-                                    let _scheme_permit=if kind=="device"{None}else{match http_slots.try_acquire_owned(){Ok(permit)=>Some(permit),Err(_)=>return}};
+                                    let Ok(_scheme_permit)=http_slots.try_acquire_owned()else{return};
                                     http_connection(stream,state,"http",peer).await;
                                 }
                             });
@@ -552,16 +544,14 @@ pub async fn handle(
                     }}
                 });
             }
-            tokio::select! {_=stop.cancelled()=>{},_=session_stop.cancelled()=>{}}
+            stop.cancelled().await;
         });
         let abort = task.abort_handle();
         let id = session.own_with_wait(close.clone(), move || close.cancel(), task);
         match id {
             Ok(id) => {
                 let _ = start.send(());
-                Ok(Reply::json(
-                    json!({"handle":id,"httpsPort":input.port,"fingerprint":identity.fingerprint}),
-                ))
+                Ok(opened(id))
             }
             Err(error) => {
                 while !abort.is_finished() {

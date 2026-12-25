@@ -13,6 +13,7 @@ use std::{
     sync::Mutex,
 };
 
+pub(crate) mod rules;
 #[cfg(windows)]
 mod windows;
 
@@ -439,6 +440,9 @@ impl FilePolicy {
                 }
                 ensure!(meta.is_dir() && !meta.is_symlink(), denied());
                 let dir = parent.open_dir_nofollow(name)?;
+                if q.get("probe").is_some_and(|value| value == "false") {
+                    return Ok(Reply::json(rules::writable(&dir)));
+                }
                 let name = format!(
                     ".folderspan-write-probe-{}",
                     crate::runtime::config::random_id(8)
