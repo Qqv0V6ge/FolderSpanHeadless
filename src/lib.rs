@@ -2,6 +2,9 @@
 
 mod management;
 mod network;
+#[cfg(feature = "pro")]
+#[path = "../pro/src/runner.rs"]
+pub(crate) mod runner;
 mod runtime;
 mod storage;
 

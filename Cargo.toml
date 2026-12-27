@@ -9,9 +9,11 @@ description = "Independent native host for the FolderSpan Web UI v1 protocol"
 
 [features]
 default = []
-pro = []
+pro = ["dep:rquickjs", "dep:zip"]
 
 [dependencies]
+rquickjs = { version = "=0.11.0", features = ["loader"], optional = true }
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"], optional = true }
 ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 smb2 = { version = "=0.26.0", default-features = false, features = ["tokio"] }

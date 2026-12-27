@@ -167,6 +167,10 @@ impl Credentials {
     }
 
     pub fn authorize(&self, secret: &str) -> Option<Access> {
+        self.authorize_key(secret).map(|key| key.access.clone())
+    }
+
+    pub(crate) fn authorize_key(&self, secret: &str) -> Option<&Key> {
         let secret = secret.trim();
         if secret.is_empty() || secret.starts_with("fmcp_") {
             return None;
@@ -175,10 +179,10 @@ impl Credentials {
         let mut matched = None;
         for key in &self.keys {
             if bool::from(key.digest.ct_eq(&digest)) {
-                matched = Some(&key.access);
+                matched = Some(key);
             }
         }
-        matched.cloned()
+        matched
     }
 
     pub fn add(&mut self, name: String, mut access: Access) -> Result<Zeroizing<String>> {

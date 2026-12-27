@@ -156,7 +156,7 @@ async fn http(
                 "incompatible_protocol",
                 "update Web and Runtime together",
             ),
-            Some(v) => match app.credentials.authorize(&v.secret) {
+            Some(v) => match app.credentials.authorize_key(&v.secret) {
                 None => Reply::error(401, "unauthorized", "authentication failed"),
                 Some(access) => match app.create_session(access) {
                     Ok(s) => Reply::json(
