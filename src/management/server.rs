@@ -36,12 +36,15 @@ pub struct App {
     pub files: Arc<FilePolicy>,
     pub identity: crate::network::tls::Identity,
     pub storage: Arc<crate::storage::accounts::Storage>,
+    #[cfg(feature = "pro")]
+    plugin_runs: Option<Arc<crate::management::plugins::PluginRuns>>,
     pub downloads: Arc<DownloadStore>,
     download_source: crate::network::download_source::DownloadSourceClient,
     socket_slots: Arc<tokio::sync::Semaphore>,
     credentials: Credentials,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
+
 impl App {
     pub fn new(mut config: Config, credentials: Credentials) -> Result<Arc<Self>> {
         let hosts = if_addrs::get_if_addrs()?
@@ -55,10 +58,19 @@ impl App {
         let private = vec![config.data_dir.clone(), desktop];
         let identity = crate::network::tls::Identity::load(&config.data_dir)?;
         let storage = crate::storage::accounts::Storage::load(&config.data_dir)?;
+        #[cfg(feature = "pro")]
+        let (plugin_runs, private) = crate::management::plugins::PluginRuns::start(
+            &config.data_dir,
+            &identity.fingerprint,
+            &credentials,
+            private,
+        );
         let downloads = Arc::new(DownloadStore::load(&config.data_dir)?);
         Ok(Arc::new(Self {
             identity,
             storage,
+            #[cfg(feature = "pro")]
+            plugin_runs,
             downloads,
             download_source: crate::network::download_source::DownloadSourceClient::new()?,
             socket_slots: Arc::new(tokio::sync::Semaphore::new(256)),
@@ -79,6 +91,10 @@ impl App {
             Some(key.id.clone()),
         )?;
         session.own(session.cache.clone())?;
+        #[cfg(feature = "pro")]
+        if let Some(runs) = &self.plugin_runs {
+            runs.observe(&session);
+        }
         sessions.insert(session.token.clone(), session.clone());
         Ok(session)
     }
@@ -130,6 +146,10 @@ impl App {
     }
 
     pub async fn close(&self) {
+        #[cfg(feature = "pro")]
+        if let Some(runs) = &self.plugin_runs {
+            runs.shutdown().await;
+        }
         let sessions = self
             .sessions
             .lock()
@@ -155,6 +175,21 @@ impl App {
         session: Arc<Session>,
         allows_credentials: bool,
     ) -> Reply {
+        if let Some(operation) = path.strip_prefix("/api/web-ui/platform/plugins/") {
+            #[cfg(feature = "pro")]
+            if allows_credentials
+                && session.access.directories().is_none()
+                && let Some(runs) = &self.plugin_runs
+            {
+                return runs.request(method, operation, body, session).await;
+            }
+            let _ = operation;
+            return Reply::error(
+                404,
+                "unsupported",
+                "independent plugin execution is unavailable",
+            );
+        }
         let group = path
             .strip_prefix("/api/web-ui/platform/")
             .unwrap_or_default()
